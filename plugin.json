@@ -1,0 +1,14 @@
+{
+  "name": "relay-castor",
+  "displayName": "Codex & OpenCode Relay Castor",
+  "version": "1.0.0",
+  "homepage": "https://github.com/CX330J/codex-relay-castor-public",
+  "repository": "https://github.com/CX330J/codex-relay-castor-public",
+  "description": "面向 Antigravity 操控 Codex CLI（适配 0.180.0）与 OpenCode CLI（适配 1.19.6）的独立异步编排插件：零轮询自动唤醒、受管隔离工作树、动态可调上下文窗口与轮次阈值（默认 250K / 180K 提醒 / 225K 硬停，两轮用户交互与 >20 轮保底）、80~90 轮跨段交接闭环、中文监控面板与交互式安装向导。",
+  "logo": "assets/avatar.png",
+  "suggestedPrompts": [
+    "打开 Relay 监控面板，查看当前任务轮数、上下文水位与工作树状态",
+    "使用 relay_dispatch 在隔离工作树中派发一个 Codex CLI 或 OpenCode CLI 开发与测试任务",
+    "使用 relay_settings 查看或动态调整默认上下文窗口上限（如 250K）与交接阈值"
+  ]
+}

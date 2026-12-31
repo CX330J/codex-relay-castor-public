@@ -1,0 +1,48 @@
+# Codex Relay Castor 异步编排与闭环规则
+
+你已启用 `codex-relay-castor` 插件（提供 `relay_dispatch`、`relay_resume`、`relay_steer`、`relay_status`、`relay_worktree_status`、`relay_cleanup_worktree`、`relay_cleanup_stale`、`relay_settings`、`relay_cancel`、`relay_feedback`、`relay_monitor`）。
+
+## 1. 快速派发与零 Token 休眠铁律
+- **直接调用工具，严禁翻看插件自身源码**：调用 `relay_*` 工具前，严禁读取 `codex-relay-castor` 插件自身的源码文件（如 `server.py`、`worktree_manager.py`、`relay_engine.py` 等）；直接按工具参数 schema 立即调用即可。
+- **非 Git / 干净空目录直接派发**：新建普通空目录后直接传 `workdir`（可设 `use_worktree: false`；即使 `use_worktree: true`，插件对非 Git 目录也会自动平滑跳过工作树创建），无需专门 `git init` 试探。用户要求“原样转发提示词”时，确认目录存在与模型名后应在 1~2 步内立即调用 `relay_dispatch`。
+- `relay_dispatch` 和 `relay_resume` 均为后台异步工具（`background: "always"`, `timeoutSeconds: -1`）。
+- 派发或续接后，**绝不轮询** `relay_status` 或 `relay_monitor`，**绝不调用 `sleep`**，**绝不设置轮询定时器**。告知用户已派发（含 `task_id`、模型/推理档位与工作树分支）后，直接处理无关工作或结束当前回合进入**零 Token 休眠**，等待系统自动唤醒。
+- 仅在用户主动询问进度或需要中途实时纠偏（`relay_steer`）时再调用即时工具。
+
+## 2. 零修改本机原有 Codex CLI 配置
+- 严禁修改用户 `~/.codex/config.toml`、`~/.codex/auth.json` 或任何原有 Codex 配置层。
+- 所有针对 自定义关键词供应商 / 中继网关（默认 `relay`、`proxy`）的优化均由插件只读识别并自动生效；非目标供应商零侵入透传。
+
+## 3. 严格消费 `agy_continuation` 与 `relay_state` 闭环
+任务唤醒后，优先读取返回 JSON 中的 `relay_state` 与 `agy_continuation`：
+- 若 `recommended_action == "resume_same_session"`（例如尚未同时满足 `user_turns >= 2` 与 `assistant_turns >= 21`，或需要真实验收修复）：不得提前结案，直接沿用原 `task_id` 调用 `relay_resume` 发送真实代码审查/测试验证指令并再次进入零 Token 休眠。
+- 若 `recommended_action == "handoff_new_session"`（已达 80~90 轮或 180K~250K 上下文或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
+- 若 `recommended_action == "degraded_auto_restarted"`（插件已在检测到降智的瞬间自动并发重派了干净新任务 `agy_continuation.auto_restarted_task_id`，原对话在 22~30 轮结束并已清理工作树）：**切勿重复派发新任务！** 等待新任务自动唤醒即可。
+- 若 `recommended_action == "degraded_reject_and_restart"`（尚未自动重开时的兜底：命中 `top_p < 0.999` 疑似降智，已在 **22~30 轮**直接打回结束并自动清理对应工作树）：**严禁沿用旧工作树或合入代码！** 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch` 重新开启干净新任务（上限 **8 次**，携带 `degraded_review_round`、`review_source_task_id`、`review_history`）。
+- 若 `recommended_action == "degraded_retry_limit_reached"`（降智打回重开已达 8/8 次上限）：**停止继续重开第 9 次！** 对应工作树已自动清理，主模型 AGY 必须立即将 `agy_continuation.agy_report` 完整汇报给用户并等待人工决策。
+- 若 `recommended_action == "degraded_quarantine_review"` / `"degraded_review_limit_reached"`（仅在手动切换回 `pause_and_review` 模式时触发）：**严禁直接合入主线！** 按 `agy_continuation.next_call_params` 派发独立满血审查，或在跑满上限后将隔离目录报告汇报给用户。
+- 若 `recommended_action == "ready_for_accept"`：独立审查 `git diff` 并运行构建/测试验收。
+
+## 4. 高质量工程提示词与防重复派发规范（Codex CLI 与 OpenCode CLI 全部适用）
+- **开局首问（`spec`）**：无论是 Codex CLI 还是 OpenCode CLI（Gemini），除非用户明确要求原样直发，否则每个 `spec` 必须具体且互不重复（杜绝套用同模板刷量），写清：①具体工程目标、②涉及的相关模块与依赖（明确只改任务必需文件）、③技术约束、④可验证的针对性测试命令与验收标准，并明确要求走完「定位根因 → 改代码 → 跑针对性测试 → 失败自主纠偏」闭环。
+- **追问续接（`feedback`）**：调用 `relay_resume` 时必须紧扣上一轮的具体改动文件、代码审查发现或实测报错展开真实工程追问，严禁空转或机械凑轮次。
+
+## 5. 防安全拦截误触红线
+- 编写 `spec`、`feedback`、`HANDOFF.md` 或测试样例时，严禁写入真实凭据或类真实令牌格式；一律使用简短普通词（如 `cfg_val` / `local_val`）或拆分字符串拼接。
+- **严禁在 shell / `rg` / PowerShell 命令中拼写用于过滤敏感关键词的正则表达式**：这类过滤命令本身留在会话历史与报错回显中，可能会触发上游网关的 HTTP 400 误判拦截。
+
+## 6. 验收后的工作树与大日志清理
+- 验收通过（且在启用 `require_git_push_before_cleanup` 时完成 `git push`）后，调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积 Worktree、临时本地分支与大体积过程日志（保留轻量 `meta.json` 与遥测汇总），防止本地文件堆积。
+
+## 7. OpenCode CLI 与 Codex CLI 统一调用规范（`codex-relay-castor`）
+- **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、80~90 轮与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
+- **Codex CLI 渠道规则（通配符配置，默认参数可动态调整）**：
+  - 不可压缩类通道（`relay_strict`）：默认 250K 上下文、**禁用自动压缩**（180K 提醒 / 225K 硬停交接），可通过 `settings.json`、`relay_settings` 或环境变量动态修改。
+  - 可压缩兼容类通道（`relay_compat`）：默认 272K 上下文、允许 Codex 原生压缩（235K 自动压缩 / 258K 红线，100 轮内可不新开会话）。
+  - 会话粘性路由（如 `auto/*`）：开启严格会话粘性，严禁跨通道切换；未知新增通道默认按本地被动响应自适应并在压缩报错时自动归类为不可压缩（绝不覆盖既定策略）。
+- **OpenCode CLI（`*gemini*` / `*neon*` 通用规则）**：
+  - **固定使用原生 Gemini 模型协议**：派发时传 `backend="opencode"` 与 `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），走 `@ai-sdk/google` 原生协议（`http://<gateway-host>:<gateway-port>/v1beta/models`）；严禁切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
+  - **默认禁止思考强度变化**：思考档位全程锁定为 `high`（`variant="high"`，可通过 `OPENCODE_LOCKED_VARIANT` 调整），**严禁动态降档、改档或关闭思考**；标题与轻量辅助请求固定走 `<aux-small-model>`。
+  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），到达 170K/210K（可动态配置）或 80~90 轮时通过 `HANDOFF.md` 无缝开新会话接续。
+  - **Gemini 专属上下文精控与 20 轮小步推进内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的上下文精控约束（先检索行号再按 100~200 行局部读取、禁止单轮并行读多份大文件、按项目技术栈裁剪编译/测试/日志回显、采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏），避免过早触及上限（默认 250K，可动态调整）。
+  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，80~90 轮与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。

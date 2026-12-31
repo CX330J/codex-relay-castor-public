@@ -1,0 +1,48 @@
+# Gemini 原生协议与 OpenCode CLI 调用原理
+
+本文档说明 `codex-relay-castor-public` 中 **OpenCode CLI + Gemini 原生协议** 的调用原理、路由规范、上下文管理、热重载机制与安全边界。本公开版本不包含任何本地代理服务，所有网关地址与模型别名均通过配置或环境变量传入。
+
+## 1. 总体调用链路
+
+```text
+Antigravity / MCP 客户端
+  └─ mcp/mcp_bootstrap.py（常驻薄壳 + 拓扑序热重载）
+       └─ mcp/server.py（统一编排入口 relay_dispatch / relay_resume / relay_steer）
+            └─ mcp/opencode_runtime.py（OpenCodeAppServerClient）
+                 └─ 本机 OpenCode CLI（`opencode serve` 本地 HTTP/SSE 事件流，适配 1.19.6）
+                      └─ 目标网关原生 Gemini 接口（http://<gateway-host>:<gateway-port>/v1beta/models）
+                           └─ @ai-sdk/google 原生协议驱动 Gemini 模型
+```
+
+### 关键设计原则
+1. **强制原生 Gemini 协议，禁用 OpenAI 兼容转发**：
+   - 使用 `@ai-sdk/google` 原生 `/v1beta/models` 路径（如 `<native-gemini-provider>/<model-alias>`，匹配 `*gemini*` / `*neon*`）。
+   - `normalize_opencode_model()` 支持通过环境变量 `OPENCODE_NATIVE_GEMINI_PROVIDER` 与 `OPENCODE_COMPAT_PROVIDER_PREFIX` 按需将旧的 OpenAI 兼容写法归一化为原生 Gemini 路由；未配置环境变量时原样透传任意 `<provider>/<model>`。
+2. **思考强度全程锁定（禁止动态降档）**：
+   - 默认启用 `lock_thinking_variant=True`，所有请求固定携带 `variant="high"`（可通过 `OPENCODE_LOCKED_VARIANT` 调整）。
+   - 会话标题等轻量辅助请求通过 `small_model` 路由到轻量模型，避免消耗主模型额度或触发无工具调用限制。
+3. **默认禁止上下文自动压缩（可动态配置）**：
+   - `telemetry.py` 中对 Gemini / Neon 默认设置为 `supports_compaction: false`，`context_window: 250000`，`steer_context_tokens: 170000`，`hard_interrupt_context_tokens: 210000`。
+   - 可通过 `RELAY_OPENCODE_CONTEXT_WINDOW`、`RELAY_OPENCODE_STEER_CONTEXT_TOKENS`、`RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS` 环境变量或 `relay_settings` 动态调整。
+   - 启动 OpenCode 子进程时，通过 `OPENCODE_CONFIG_CONTENT` 进程级注入：
+     - `compaction: {"auto": false, "prune": false}`；
+     - 隔离外部无关 MCP，减少无关工具 Schema 对上下文窗口的占用。
+4. **双底线与 `HANDOFF.md` 交接闭环**：
+   - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整）。
+   - 到达软提醒/硬停水位或 80~90 轮时，通过 `HANDOFF.md` 交接并原地复用同一 Worktree 开启新会话接续。
+5. **Gemini 专属上下文精控提示词（非 Gemini 模型零影响）**：
+   - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈的精控指令：
+     - 先检索定位行号，再按 100~200 行局部读取，禁止单轮并行展开多份大文件；
+     - 按项目技术栈裁剪构建/测试/日志回显；
+     - 采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏。
+6. **质量监测开关**：
+   - Gemini / Neon 模型在 `telemetry.py` 中默认配置为 `detector: "disabled"`、`enforce: false`。
+
+## 2. 进程隔离与 Windows 稳定性加固
+
+- **MCP 全插件拓扑序热重载（`mcp/mcp_bootstrap.py`）**：每次收到 JSON-RPC 请求前检测 `mcp/*.py` 的变更，先做预编译语法校验再按拓扑序重载。
+- **进程树安全回收**：Windows 下终止超时子进程时额外执行 `taskkill /T /F /PID <pid>` 并等待/关闭 Job Object。
+
+## 3. 相关文档
+
+- 推荐内置提示词全文清单：[CUSTOM_PROMPTS.md](./CUSTOM_PROMPTS.md)

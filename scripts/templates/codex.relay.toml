@@ -1,0 +1,21 @@
+# 隔离沙盒专用 Codex 配置模板（仅在 L2/L3 容器/沙盒临时 HOME 内使用，绝不修改宿主机 ~/.codex/config.toml）
+model_provider = "relay"
+model = "gpt-6.3-astra"
+review_model = "gpt-6.3-astra"
+approvals_reviewer = "user"
+approval_policy = "never"
+
+[sandbox_workspace_write]
+network_access = true
+
+[model_providers.relay]
+name = "Relay"
+base_url = "https://api.relay.example/v1"
+model_catalog_url = "https://api.relay.example/v1/models"
+wire_api = "responses"
+supports_websockets = true
+requires_openai_auth = true
+
+[features]
+api_key_model_discovery = true
+responses_websockets_v2 = true

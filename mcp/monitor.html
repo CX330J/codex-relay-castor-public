@@ -1,0 +1,856 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Relay 监控面板</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --border: rgba(148, 163, 184, 0.22);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.12);
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --ok: #059669;
+      --warn: #d97706;
+      --danger: #dc2626;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .badge.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+  .badge.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+  .badge.danger { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+  .badge.accent { color: var(--accent); border-color: rgba(56, 189, 248, 0.35); }
+  .btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: 0.6; cursor: wait; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+  .btn.danger { background: rgba(248, 113, 113, 0.16); color: var(--danger); border-color: rgba(248, 113, 113, 0.4); }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    cursor: pointer; font-size: 12px; font-weight: 600; user-select: none;
+  }
+  .live-pill.on { color: var(--ok); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.1); }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block;
+  }
+  .live-pill.on .live-dot { background: var(--ok); animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.85); } }
+  .interval-select {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 8px; font-size: 12px; width: auto;
+  }
+  .sync-time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .kpi .label { color: var(--muted); font-size: 11px; }
+  .kpi .val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .tab {
+    padding: 8px 14px; cursor: pointer; border: none; background: transparent;
+    color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; font-size: 13px;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 14px; margin-bottom: 10px;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  @media (max-width: 640px) { .meters { grid-template-columns: 1fr; } }
+  .meter-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .bar { height: 7px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 99px; transition: width .25s ease; }
+  .steer-box { display: flex; gap: 8px; margin-top: 10px; }
+  .input, select {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 12px; width: 100%;
+  }
+  .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .toast {
+    position: fixed; right: 16px; bottom: 16px; background: var(--surface-2); border: 1px solid var(--accent);
+    color: var(--text); padding: 9px 14px; border-radius: 10px; font-size: 12px; display: none; z-index: 99;
+  }
+  .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <h1>Relay 监控面板</h1>
+      <span id="modeBadge" class="badge accent">加载中…</span>
+    </div>
+    <div class="toolbar">
+      <span id="syncTime" class="sync-time">尚未刷新</span>
+      <button id="liveToggleBtn" class="live-pill on" type="button" onclick="toggleAutoRefresh()" title="开启/暂停实时自动刷新">
+        <span class="live-dot"></span>
+        <span id="liveToggleText">实时刷新：开</span>
+      </button>
+      <select id="refreshIntervalSelect" class="interval-select" onchange="changeRefreshInterval(this.value)" title="实时刷新间隔">
+        <option value="2000">2 秒</option>
+        <option value="3000" selected>3 秒</option>
+        <option value="5000">5 秒</option>
+        <option value="10000">10 秒</option>
+      </select>
+      <button id="refreshBtn" class="btn" type="button" onclick="refreshAll({ manual: true })">立即刷新</button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="label">运行中任务</div><div id="kpiActive" class="val">0</div></div>
+    <div class="kpi"><div class="label">累计任务数</div><div id="kpiTotal" class="val">0</div></div>
+    <div class="kpi"><div class="label">活跃工作树</div><div id="kpiWt" class="val">0</div></div>
+    <div class="kpi"><div class="label">工作树 / 大日志占用</div><div id="kpiDisk" class="val">0 MB</div></div>
+    <div class="kpi"><div class="label">连续降智 / 隔离待审</div><div id="kpiDeg" class="val">0 / 0</div></div>
+  </div>
+  <div id="stateDirHint" style="font-size:11px;color:var(--muted);margin:-6px 0 12px 2px;"></div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="tasks" onclick="switchTab('tasks')">任务监控与交接链</button>
+    <button class="tab" data-tab="worktrees" onclick="switchTab('worktrees')">工作树与空间清理</button>
+    <button class="tab" data-tab="settings" onclick="switchTab('settings')">规则与开关设置</button>
+  </div>
+
+  <div id="panel-tasks" class="panel active"></div>
+  <div id="panel-worktrees" class="panel"></div>
+  <div id="panel-settings" class="panel"></div>
+  <div id="toast" class="toast"></div>
+
+<script>
+const STATUS_ZH = {
+  running: ['运行中', 'accent'],
+  starting: ['启动中', 'accent'],
+  completed: ['已完成', 'ok'],
+  failed: ['失败', 'danger'],
+  cancelled: ['已取消', 'warn'],
+  interrupted: ['已中断', 'warn']
+};
+const ACTION_ZH = {
+  resume_same_session: '原会话继续',
+  handoff_new_session: '交接新段',
+  ready_for_accept: '达标可验收',
+  retry_after_429: '429 豁免待续',
+  degraded_quarantine_review: '⚠ 降智隔离·待多轮审核',
+  degraded_review_limit_reached: '⛔ 3/3 轮审查均降智·已入隔离目录待回报 AGY',
+  passthrough: '原生透传'
+};
+
+let rpcId = 2;
+const pendingRpc = new Map();
+let latestSnapshot = null;
+let parentOrigin = '*';
+let hostReady = false;
+let resizeObserver = null;
+let activeTab = 'tasks';
+let autoRefreshEnabled = true;
+let refreshIntervalMs = 3000;
+let refreshTimer = null;
+let refreshInFlight = false;
+let settingsRenderedOnce = false;
+
+function postRpc(message) {
+  window.parent.postMessage({ jsonrpc: '2.0', ...message }, parentOrigin);
+}
+
+function reportSize() {
+  if (!hostReady) return;
+  postRpc({
+    method: 'ui/notifications/size-changed',
+    params: {
+      width: document.documentElement.clientWidth,
+      height: Math.max(420, Math.ceil(document.body.getBoundingClientRect().height) + 24)
+    }
+  });
+}
+
+window.addEventListener('message', (ev) => {
+  const msg = ev.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.id === 1 && !hostReady) {
+    if (ev.origin && ev.origin !== 'null') parentOrigin = ev.origin;
+    hostReady = true;
+    postRpc({ method: 'ui/notifications/initialized', params: {} });
+    if (typeof ResizeObserver === 'function' && !resizeObserver) {
+      resizeObserver = new ResizeObserver(reportSize);
+      resizeObserver.observe(document.body);
+    }
+    reportSize();
+    if (!latestSnapshot) refreshAll();
+    return;
+  }
+  if (msg.id !== undefined && pendingRpc.has(msg.id)) {
+    const { resolve, reject } = pendingRpc.get(msg.id);
+    pendingRpc.delete(msg.id);
+    if (msg.error) reject(new Error(msg.error.message || 'MCP 调用失败'));
+    else resolve(msg.result);
+    return;
+  }
+  if (msg.method === 'ui/notifications/tool-result') {
+    const sc = msg.params?.structuredContent;
+    if (sc) {
+      renderSnapshot(sc);
+      reportSize();
+    }
+  }
+});
+
+function callTool(name, args = {}) {
+  return new Promise((resolve, reject) => {
+    const id = rpcId++;
+    pendingRpc.set(id, { resolve, reject });
+    postRpc({
+      id,
+      method: 'tools/call',
+      params: { name, arguments: args }
+    });
+    setTimeout(() => {
+      if (pendingRpc.has(id)) {
+        pendingRpc.delete(id);
+        reject(new Error(`调用 ${name} 超时`));
+      }
+    }, 15000);
+  });
+}
+
+function showToast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.style.display = 'block';
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
+  if (tab === 'settings' && latestSnapshot?.settings) {
+    renderSettings(latestSnapshot.settings);
+    settingsRenderedOnce = true;
+  }
+  reportSize();
+}
+
+function formatLocalTime(d) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function updateLiveControls() {
+  const btn = document.getElementById('liveToggleBtn');
+  const txt = document.getElementById('liveToggleText');
+  if (btn) btn.classList.toggle('on', autoRefreshEnabled);
+  if (txt) txt.textContent = autoRefreshEnabled ? '实时刷新：开' : '实时刷新：关';
+}
+
+function restartAutoRefreshTimer() {
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+  if (!autoRefreshEnabled) return;
+  refreshTimer = setInterval(() => {
+    if (!hostReady || document.hidden || refreshInFlight) return;
+    refreshAll({ manual: false });
+  }, refreshIntervalMs);
+}
+
+function toggleAutoRefresh() {
+  autoRefreshEnabled = !autoRefreshEnabled;
+  updateLiveControls();
+  restartAutoRefreshTimer();
+  showToast(autoRefreshEnabled ? `已开启实时刷新（每 ${refreshIntervalMs / 1000} 秒）` : '已暂停实时刷新');
+  if (autoRefreshEnabled && hostReady) refreshAll({ manual: false });
+}
+
+function changeRefreshInterval(val) {
+  const ms = Number(val);
+  if (!Number.isFinite(ms) || ms < 1000) return;
+  refreshIntervalMs = ms;
+  restartAutoRefreshTimer();
+  if (autoRefreshEnabled) showToast(`实时刷新间隔已调整为 ${ms / 1000} 秒`);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && autoRefreshEnabled && hostReady && !refreshInFlight) {
+    refreshAll({ manual: false });
+  }
+});
+
+function barColor(pct) {
+  if (pct >= 88) return 'var(--danger)';
+  if (pct >= 72) return 'var(--warn)';
+  return 'var(--ok)';
+}
+
+function renderSnapshot(snap, opts = {}) {
+  latestSnapshot = snap;
+  const s = snap.settings || {};
+  const wt = snap.worktrees || { active_worktrees: 0, total_worktree_size_mb: 0, total_heavy_logs_size_mb: 0, items: [] };
+  const kwText = (s.provider_keywords || []).join(', ') || '未配置';
+  const modeLabel = s.optimization_mode === 'force_on'
+    ? '默认全开（启用即遵守轮次与交接规则）'
+    : s.optimization_mode === 'off'
+      ? '已关闭规则'
+      : `按请求链接关键词：${kwText}`;
+  const degSum = snap.degradation_summary || {};
+  const degCfg = s.degradation || {};
+  document.getElementById('modeBadge').textContent = modeLabel;
+  document.getElementById('kpiActive').textContent = snap.active_count ?? 0;
+  document.getElementById('kpiTotal').textContent = snap.total ?? 0;
+  document.getElementById('kpiWt').textContent = wt.active_worktrees ?? 0;
+  document.getElementById('kpiDisk').textContent = wt.fast_mode
+    ? `${wt.active_worktrees ?? 0} 目录 / ${wt.total_heavy_logs_size_mb ?? 0} MB 日志`
+    : `${wt.total_worktree_size_mb ?? 0} / ${wt.total_heavy_logs_size_mb ?? 0} MB`;
+  const streak = degSum.consecutive_degraded_count ?? 0;
+  const qCount = snap.quarantined_count ?? 0;
+  const kpiDeg = document.getElementById('kpiDeg');
+  if (kpiDeg) {
+    kpiDeg.textContent = `${streak}/${degCfg.consecutive_alert_threshold || 3} · ${qCount} 隔离`;
+    kpiDeg.style.color = (streak > 0 || qCount > 0) ? 'var(--danger)' : 'var(--ok)';
+  }
+  const dirEl = document.getElementById('stateDirHint');
+  if (dirEl && snap.state_dir) {
+    const leg = (snap.legacy_state_dirs || []).length ? `（已自动聚合 ${snap.legacy_state_dirs.length} 个历史 Desktop/CLI 目录）` : '';
+    dirEl.textContent = `统一共享状态目录：${snap.state_dir}${leg}`;
+  }
+  const syncEl = document.getElementById('syncTime');
+  if (syncEl) syncEl.textContent = `更新于 ${formatLocalTime(new Date())}`;
+
+  renderTasks(snap.tasks || []);
+  renderWorktrees(wt, s);
+  if (!settingsRenderedOnce || opts.forceSettings || activeTab !== 'settings') {
+    renderSettings(s);
+    settingsRenderedOnce = true;
+  }
+}
+
+function renderTasks(tasks) {
+  const host = document.getElementById('panel-tasks');
+  // Preserve active steer input drafts and focus across real-time refreshes
+  const draftMap = new Map();
+  const focusedId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith('steer-')
+    ? document.activeElement.id
+    : null;
+  host.querySelectorAll('input[id^="steer-"]').forEach(inp => {
+    if (inp.value) draftMap.set(inp.id, inp.value);
+  });
+
+  if (!tasks.length) {
+    host.innerHTML = '<div class="card empty">暂无任务记录。调用 <code>relay_dispatch</code> 后将在此实时展示轮数、250K 上下文与交接链。</div>';
+    return;
+  }
+  host.innerHTML = tasks.map(t => {
+    const effStatus = (t.status === 'running' && !t.alive) ? 'interrupted' : t.status;
+    const [stLabel, stCls] = STATUS_ZH[effStatus] || [effStatus || '未知', ''];
+    const u = t.user_turns || 0;
+    const a = t.assistant_turns || 0;
+    const aPct = Math.min(100, a);
+    const ctxK = Math.round((t.context_input_tokens || 0) / 1000);
+    const ctxPct = Math.min(100, Math.round(((t.context_input_tokens || 0) / 250000) * 100));
+    const cacheStr = typeof t.cache_hit_ratio === 'number' ? `缓存 ${Math.round(t.cache_hit_ratio * 100)}%` : '';
+    const act = ACTION_ZH[t.recommended_action] || '';
+    const pBadge = t.relay_active
+      ? `<span class="badge ok">闭环规则激活 · ${esc(t.matched_keyword || 'auto')}</span>`
+      : `<span class="badge">原生透传</span>`;
+    const revRound = t.review_round || 0;
+    const maxRev = t.max_review_rounds || 3;
+    const tpBadge = t.review_limit_reached
+      ? `<span class="badge danger">⛔ 审查 ${revRound}/${maxRev} 均降智 · 已入隔离目录</span>`
+      : t.degraded
+      ? `<span class="badge danger">⚠ 降智隔离 top_p=${esc(t.min_top_p)}${revRound > 0 ? ` · 审查 ${revRound}/${maxRev}` : ''} · 禁合入主线</span>`
+      : (typeof t.min_top_p === 'number'
+        ? `<span class="badge ok">满血 top_p=${esc(t.min_top_p)}${revRound > 0 ? ` · 审查 ${revRound}/${maxRev}` : ''}</span>`
+        : (t.shallow_thinking_warning
+          ? `<span class="badge warn">⚠ 浅思考预警（未观测 top_p）</span>`
+          : ''));
+    const reasonStr = typeof t.avg_reasoning_tokens === 'number' ? `思考均值 ${t.avg_reasoning_tokens}` : '';
+    return `
+      <div class="card" style="${t.quarantined ? 'border-color:rgba(248,113,113,0.55);' : ''}">
+        <div class="row">
+          <div>
+            <strong>${esc(t.title || t.task_id)}</strong>
+            <div style="color:var(--muted);font-size:11px;margin-top:2px;">
+              <code>${esc(t.task_id)}</code> · 第 ${t.chain_segment || 1} 段 · 模型 <code>${esc(t.effective_model || '默认')}</code>
+              ${t.effective_reasoning_effort ? `(${esc(t.effective_reasoning_effort)})` : ''}
+              ${t.worktree_branch ? `· 分支 <code>${esc(t.worktree_branch)}</code>` : ''}
+              ${reasonStr ? `· ${reasonStr}` : ''}
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${tpBadge}
+            ${pBadge}
+            ${cacheStr ? `<span class="badge">${cacheStr}</span>` : ''}
+            ${act ? `<span class="badge ${t.degraded ? 'danger' : 'accent'}">${act}</span>` : ''}
+            <span class="badge ${stCls}">${stLabel}</span>
+            ${t.alive ? `<button class="btn danger" onclick="cancelTask('${esc(t.task_id)}')">中止</button>` : ''}
+          </div>
+        </div>
+        <div class="meters">
+          <div>
+            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/100（保底 21 · 交接 80~90）</span><span>${aPct}%</span></div>
+            <div class="bar"><span style="width:${aPct}%;background:${barColor(aPct)}"></span></div>
+          </div>
+          <div>
+            <div class="meter-head"><span>单次输入上下文 ${ctxK}K / 250K（交接 180K）</span><span>${ctxPct}%</span></div>
+            <div class="bar"><span style="width:${ctxPct}%;background:${barColor(ctxPct)}"></span></div>
+          </div>
+        </div>
+        <div style="color:var(--muted);font-size:11px;margin-top:8px;">当前动态：${esc(t.current_activity || '—')}</div>
+        ${t.alive ? `
+          <div class="steer-box">
+            <input id="steer-${esc(t.task_id)}" class="input" placeholder="输入运行中实时指令（原生 turn/steer 立即生效，无需打断重来）…" />
+            <button class="btn primary" onclick="sendSteer('${esc(t.task_id)}')">实时注入</button>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+  draftMap.forEach((val, id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  });
+  if (focusedId) {
+    const el = document.getElementById(focusedId);
+    if (el) {
+      el.focus();
+      try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {}
+    }
+  }
+}
+
+function renderWorktrees(wt, settings) {
+  const host = document.getElementById('panel-worktrees');
+  const items = wt.items || [];
+  const pushOn = settings.require_git_push_before_cleanup !== false;
+  let html = `
+    <div class="card row">
+      <div>
+        <strong>工作树与磁盘清理中心</strong>
+        <div style="color:var(--muted);font-size:11px;">
+          当前清理前 <code>git push</code> 校验：<strong>${pushOn ? '已开启' : '已关闭'}</strong> · 默认模式：<code>${esc(settings.default_clean_logs || 'compact')}</code>（删大 Worktree 与大日志，保留轻量记录）
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" onclick="scanStale(true)">预览可清理项</button>
+        <button class="btn primary" onclick="scanStale(false)">一键清理历史残留</button>
+      </div>
+    </div>`;
+  if (!items.length) {
+    html += '<div class="card empty">暂无受管工作树记录。</div>';
+  } else {
+    html += items.map(item => {
+      const p = item.push_status || {};
+      const pushBadge = !item.worktree_enabled
+        ? '<span class="badge">无工作树</span>'
+        : item.quarantined
+          ? '<span class="badge danger">降智隔离·保护中</span>'
+          : p.dirty
+            ? '<span class="badge danger">有未提交改动</span>'
+            : p.zero_changes
+              ? '<span class="badge ok">0改动·可回收</span>'
+              : p.is_pushed_to_remote
+                ? '<span class="badge ok">已推送远端</span>'
+                : p.is_merged_into_main
+                  ? '<span class="badge ok">已合入主线</span>'
+                  : '<span class="badge warn">尚未 Push</span>';
+      return `
+        <div class="card row">
+          <div>
+            <strong>${esc(item.task_id)}</strong>
+            <div style="color:var(--muted);font-size:11px;margin-top:2px;">
+              分支：<code>${esc(item.branch || '无')}</code> · Worktree：${item.worktree_size_mb} MB · 大日志：${item.heavy_logs_size_mb} MB · 轻量元信息：${item.light_meta_size_kb} KB
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${pushBadge}
+            ${(item.worktree_exists || item.heavy_logs_size_mb > 0.05)
+              ? `<button class="btn danger" onclick="cleanOne('${esc(item.task_id)}')">清理大文件</button>`
+              : '<span class="badge ok">已清理</span>'}
+          </div>
+        </div>`;
+    }).join('');
+  }
+  host.innerHTML = html;
+}
+
+function renderSettings(s) {
+  const host = document.getElementById('panel-settings');
+  const th = s.thresholds || {};
+  const deg = s.degradation || {};
+  const smtp = deg.smtp || {};
+  host.innerHTML = `
+    <div class="card">
+      <div class="grid-form">
+        <div class="field">
+          <label>轮次与交接规则生效模式</label>
+          <select id="set-opt-mode">
+            <option value="force_on" ${s.optimization_mode === 'force_on' ? 'selected' : ''}>默认全开：启用本插件即强制遵守轮次规则（推荐）</option>
+            <option value="auto" ${s.optimization_mode === 'auto' ? 'selected' : ''}>仅按请求链接关键词触发</option>
+            <option value="off" ${s.optimization_mode === 'off' ? 'selected' : ''}>临时关闭轮次规则</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>自定义供应商关键词（逗号分隔，只读匹配本机配置）</label>
+          <input id="set-keywords" class="input" value="${esc((s.provider_keywords || []).join(', '))}" />
+        </div>
+        <div class="field">
+          <label>默认沙盒执行档位</label>
+          <select id="set-exec-mode">
+            <option value="host_isolated" ${s.execution_mode === 'host_isolated' ? 'selected' : ''}>L1 宿主机隔离工作树（默认，不影响编译测试）</option>
+            <option value="docker_sandbox" ${s.execution_mode === 'docker_sandbox' ? 'selected' : ''}>L2 Docker 容器硬隔离</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认权限边界（绝不启用 codex-auto-review）</label>
+          <select id="set-perm-mode">
+            <option value="full_access" ${s.permission_mode === 'full_access' ? 'selected' : ''}>完全权限 full_access（Windows 推荐，稳定写文件）</option>
+            <option value="workspace_write" ${s.permission_mode === 'workspace_write' ? 'selected' : ''}>工作区可写 workspace-write</option>
+            <option value="read_only" ${s.permission_mode === 'read_only' ? 'selected' : ''}>只读 read_only</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Windows 沙箱锁冲突规避（不改 config.toml）</label>
+          <select id="set-win-sb">
+            <option value="auto_safe" ${s.windows_sandbox_mode === 'auto_safe' ? 'selected' : ''}>自动安全：非 full_access 自动切 unelevated 防 Error 5</option>
+            <option value="unelevated" ${s.windows_sandbox_mode === 'unelevated' ? 'selected' : ''}>强制 unelevated</option>
+            <option value="inherit" ${s.windows_sandbox_mode === 'inherit' ? 'selected' : ''}>完全沿用宿主机配置</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认日志清理粒度</label>
+          <select id="set-clean-logs">
+            <option value="compact" ${s.default_clean_logs === 'compact' ? 'selected' : ''}>compact（删大 Worktree 与大日志，留轻量记录）</option>
+            <option value="all" ${s.default_clean_logs === 'all' ? 'selected' : ''}>all（彻底清空整个任务目录）</option>
+            <option value="none" ${s.default_clean_logs === 'none' ? 'selected' : ''}>none（仅删工作树，保留日志）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>凭据安全词防误触处理</label>
+          <select id="set-secret-guard">
+            <option value="auto_replace" ${s.secret_guard_mode === 'auto_replace' ? 'selected' : ''}>自动替换为本地示例词（可自定义）</option>
+            <option value="block" ${s.secret_guard_mode === 'block' ? 'selected' : ''}>拦截并提示手动修改</option>
+            <option value="warn" ${s.secret_guard_mode === 'warn' ? 'selected' : ''}>仅记录告警</option>
+            <option value="off" ${s.secret_guard_mode === 'off' ? 'selected' : ''}>关闭</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>防误触替换词（auto_replace 模式）</label>
+          <input id="set-secret-replacement" class="input" value="${esc(s.secret_guard_replacement || 'cfg_val')}" placeholder="cfg_val" />
+        </div>
+        <div class="field">
+          <label>冷启动 RPC 超时 (秒) / 并发握手闸门</label>
+          <div style="display:flex;gap:8px;">
+            <input id="set-rpc-timeout" type="number" class="input" value="${s.rpc_startup_timeout_sec || 120}" title="initialize/thread/start 超时秒数" />
+            <input id="set-startup-limit" type="number" class="input" value="${s.startup_concurrency_limit || 4}" title="同时冷启动握手上限" />
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="toggle-row">
+          <span>优先启用原生 WebSocket 传输（不支持时静默回退 HTTP/SSE，不改 <code>config.toml</code>）</span>
+          <input id="set-ws" type="checkbox" ${s.enable_websockets !== false ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>任务结束自动回收安全工作树（0 改动失败/只读立即清理，已推送或已合入自动清理，降智隔离受保护）</span>
+          <input id="set-auto-clean" type="checkbox" ${s.auto_cleanup_worktree !== false ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>清理工作树前强制校验已 <code>git push</code> 到远端（0 改动与已合入主线可安全放行）</span>
+          <input id="set-req-push" type="checkbox" ${s.require_git_push_before_cleanup ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>Windows 沙箱遇 ACL Error 5 时自动自愈为受约束 <code>full_access</code> 并重跑</span>
+          <input id="set-sb-fallback" type="checkbox" ${s.sandbox_fallback_to_guarded_full_access !== false ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>临时禁用 Codex 225K 自动压缩（防触发不支持上下文压缩 HTTP 400）</span>
+          <input id="set-no-compact" type="checkbox" ${s.disable_codex_auto_compact !== false ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>硬性保底：自动确保 ≥2 轮用户交互且 &gt;20 轮助手轮次</span>
+          <input id="set-min-turns" type="checkbox" ${s.auto_enforce_min_turns ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>80~90 轮 / 180K 上下文原地全自动跨段交接（零 Token 休眠）</span>
+          <input id="set-auto-handoff" type="checkbox" ${s.auto_handoff ? 'checked' : ''} />
+        </div>
+        <div class="toggle-row">
+          <span>运行中原生 <code>turn/steer</code> 与红线软停看门狗</span>
+          <input id="set-live-guard" type="checkbox" ${s.live_turn_guard ? 'checked' : ''} />
+        </div>
+      </div>
+
+      <div class="grid-form" style="margin-top:12px;">
+        <div class="field"><label>最小助手轮数（&gt;20）</label><input id="th-min-a" type="number" class="input" value="${th.min_assistant_turns || 21}" /></div>
+        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 80}" /></div>
+        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 92}" /></div>
+        <div class="field"><label>上下文交接预警 (tokens)</label><input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 180000}" /></div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+      <div style="font-weight:700;margin-bottom:8px;">🛡 Top-P (0.98 vs 1.0) 降智监测、隔离与本地 SMTP 告警</div>
+      <div class="toggle-row">
+        <span>启用透明被动旁路 <code>top_p</code> 监测（兼容 HTTP SSE 与 WebSocket，不改 <code>config.toml</code>）</span>
+        <input id="deg-enabled" type="checkbox" ${deg.enabled !== false ? 'checked' : ''} />
+      </div>
+      <div class="toggle-row">
+        <span>命中降智后强制隔离禁止合入主线，并引导派发二轮满血审核 / 另开校验</span>
+        <input id="deg-quarantine" type="checkbox" ${deg.quarantine_do_not_merge !== false ? 'checked' : ''} />
+      </div>
+      <div class="grid-form" style="margin-top:10px;">
+        <div class="field"><label>top_p 降智判定阈值（低于此值触发）</label><input id="deg-top-p" type="number" step="0.001" class="input" value="${deg.top_p_threshold ?? 0.999}" /></div>
+        <div class="field"><label>降智止损暂停区间（最小 ~ 最大轮）</label>
+          <div style="display:flex;gap:8px;">
+            <input id="deg-pmin" type="number" class="input" value="${deg.pause_min_turns || 21}" />
+            <input id="deg-pmax" type="number" class="input" value="${deg.pause_max_turns || 30}" />
+          </div>
+        </div>
+        <div class="field"><label>多轮降智审查上限（最多轮数，满轮入隔离目录回报 AGY）</label><input id="deg-max-rev" type="number" min="1" max="10" class="input" value="${deg.max_review_rounds || 3}" /></div>
+        <div class="field"><label>连续降智触发邮件阈值（次）</label><input id="deg-streak" type="number" class="input" value="${deg.consecutive_alert_threshold || 3}" /></div>
+        <div class="field"><label>告警邮件冷却时间（分钟）</label><input id="deg-cooldown" type="number" class="input" value="${deg.alert_cooldown_minutes ?? 30}" /></div>
+      </div>
+
+      <div class="toggle-row" style="margin-top:10px;">
+        <span>启用连续降智本地邮箱 SMTP 自动告警</span>
+        <input id="smtp-enabled" type="checkbox" ${smtp.enabled ? 'checked' : ''} />
+      </div>
+      <div class="grid-form" style="margin-top:10px;">
+        <div class="field"><label>SMTP 主机 (如 smtp.qq.com / smtp.163.com)</label><input id="smtp-host" class="input" value="${esc(smtp.host || '')}" /></div>
+        <div class="field"><label>端口与加密方式</label>
+          <div style="display:flex;gap:8px;">
+            <input id="smtp-port" type="number" class="input" value="${smtp.port || 465}" />
+            <select id="smtp-sec">
+              <option value="ssl" ${smtp.security === 'ssl' ? 'selected' : ''}>SSL (465)</option>
+              <option value="starttls" ${smtp.security === 'starttls' ? 'selected' : ''}>STARTTLS (587)</option>
+              <option value="none" ${smtp.security === 'none' ? 'selected' : ''}>无加密</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>发件账号 / Username</label><input id="smtp-user" class="input" value="${esc(smtp.username || '')}" /></div>
+        <div class="field"><label>授权码/密码环境变量名（优先读取）</label><input id="smtp-pw-env" class="input" value="${esc(smtp.password_env || 'RELAY_SMTP_PASSWORD')}" /></div>
+        <div class="field"><label>直接填写授权码（留空保留已有；当前：${smtp.password_configured ? '已配置:' + esc(smtp.password_source || '') : '未配置'}）</label><input id="smtp-pw" type="password" class="input" placeholder="留空则不修改已有密码" /></div>
+        <div class="field"><label>发件人地址 (留空同账号)</label><input id="smtp-from" class="input" value="${esc(smtp.from_addr || '')}" /></div>
+        <div class="field"><label>收件人邮箱（逗号分隔）</label><input id="smtp-to" class="input" value="${esc((smtp.to_addrs || []).join(', '))}" /></div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" onclick="testSmtp()">保存并测试 SMTP 邮件</button>
+        <button class="btn primary" onclick="saveSettings()">保存设置</button>
+      </div>
+    </div>`;
+}
+
+async function refreshAll(opts = {}) {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
+  const manual = Boolean(opts.manual);
+  const btn = document.getElementById('refreshBtn');
+  if (manual && btn) {
+    btn.disabled = true;
+    btn.textContent = '刷新中…';
+  }
+  try {
+    const res = await callTool('relay_monitor', { limit: 30 });
+    if (res?.structuredContent) {
+      renderSnapshot(res.structuredContent, { forceSettings: manual });
+      reportSize();
+      if (manual) showToast('已刷新最新状态');
+    }
+  } catch (e) {
+    if (manual || !latestSnapshot) showToast(`刷新失败：${e.message}`);
+    if (!latestSnapshot) {
+      const host = document.getElementById('panel-tasks');
+      if (host) host.innerHTML = `<div class="card empty">加载失败：${esc(e.message)}（请点击右上角「立即刷新」或重启 MCP 服务）</div>`;
+    }
+  } finally {
+    refreshInFlight = false;
+    if (manual && btn) {
+      btn.disabled = false;
+      btn.textContent = '立即刷新';
+    }
+  }
+}
+
+async function sendSteer(taskId) {
+  const input = document.getElementById(`steer-${taskId}`);
+  const msg = (input?.value || '').trim();
+  if (!msg) return;
+  try {
+    const res = await callTool('relay_steer', { task_id: taskId, message: msg });
+    const sc = res?.structuredContent || {};
+    if (sc.steered) { input.value = ''; showToast('已原生注入实时指令！'); }
+    else showToast(sc.error || sc.message || '注入失败');
+  } catch (e) { showToast(`注入失败：${e.message}`); }
+}
+
+async function cancelTask(taskId) {
+  try {
+    await callTool('relay_cancel', { task_id: taskId });
+    showToast(`已发送中止信号：${taskId}`);
+    refreshAll();
+  } catch (e) { showToast(`中止失败：${e.message}`); }
+}
+
+async function cleanOne(taskId) {
+  try {
+    const res = await callTool('relay_cleanup_worktree', { task_id: taskId, delete_branch: true });
+    const sc = res?.structuredContent || {};
+    showToast(sc.cleaned ? `已清理 ${taskId}（释放 ${sc.freed_size_mb} MB）` : (sc.error || '清理被阻止'));
+    refreshAll();
+  } catch (e) { showToast(`清理失败：${e.message}`); }
+}
+
+async function scanStale(dryRun) {
+  try {
+    const res = await callTool('relay_cleanup_stale', { dry_run: dryRun });
+    const sc = res?.structuredContent || {};
+    showToast(dryRun
+      ? `发现 ${sc.candidate_count || 0} 个可清理任务，${(sc.skipped || []).length} 个暂跳过`
+      : `已完成批量清理：成功 ${(sc.cleaned || []).length} 个，跳过 ${(sc.skipped || []).length} 个`);
+    refreshAll();
+  } catch (e) { showToast(`操作失败：${e.message}`); }
+}
+
+function collectSettingsForm() {
+  return {
+    optimization_mode: document.getElementById('set-opt-mode').value,
+    provider_keywords: document.getElementById('set-keywords').value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
+    execution_mode: document.getElementById('set-exec-mode').value,
+    permission_mode: document.getElementById('set-perm-mode').value,
+    windows_sandbox_mode: document.getElementById('set-win-sb').value,
+    default_clean_logs: document.getElementById('set-clean-logs').value,
+    secret_guard_mode: document.getElementById('set-secret-guard').value,
+    secret_guard_replacement: (document.getElementById('set-secret-replacement').value || '').trim() || 'cfg_val',
+    rpc_startup_timeout_sec: Number(document.getElementById('set-rpc-timeout').value) || 120,
+    startup_concurrency_limit: Number(document.getElementById('set-startup-limit').value) || 4,
+    enable_websockets: document.getElementById('set-ws').checked,
+    auto_cleanup_worktree: document.getElementById('set-auto-clean').checked,
+    require_git_push_before_cleanup: document.getElementById('set-req-push').checked,
+    sandbox_fallback_to_guarded_full_access: document.getElementById('set-sb-fallback').checked,
+    disable_codex_auto_compact: document.getElementById('set-no-compact').checked,
+    auto_enforce_min_turns: document.getElementById('set-min-turns').checked,
+    auto_handoff: document.getElementById('set-auto-handoff').checked,
+    live_turn_guard: document.getElementById('set-live-guard').checked,
+    thresholds: {
+      min_assistant_turns: Number(document.getElementById('th-min-a').value) || 21,
+      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 80,
+      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 92,
+      steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 180000
+    },
+    degradation: {
+      enabled: document.getElementById('deg-enabled').checked,
+      quarantine_do_not_merge: document.getElementById('deg-quarantine').checked,
+      top_p_threshold: Number(document.getElementById('deg-top-p').value) || 0.999,
+      pause_min_turns: Number(document.getElementById('deg-pmin').value) || 21,
+      pause_max_turns: Number(document.getElementById('deg-pmax').value) || 30,
+      max_review_rounds: Number(document.getElementById('deg-max-rev').value) || 3,
+      consecutive_alert_threshold: Number(document.getElementById('deg-streak').value) || 3,
+      alert_cooldown_minutes: (() => { const v = Number(document.getElementById('deg-cooldown').value); return Number.isFinite(v) && v >= 0 ? v : 30; })(),
+      smtp: {
+        enabled: document.getElementById('smtp-enabled').checked,
+        host: document.getElementById('smtp-host').value.trim(),
+        port: Number(document.getElementById('smtp-port').value) || 465,
+        security: document.getElementById('smtp-sec').value,
+        username: document.getElementById('smtp-user').value.trim(),
+        password_env: document.getElementById('smtp-pw-env').value.trim(),
+        password: document.getElementById('smtp-pw').value,
+        from_addr: document.getElementById('smtp-from').value.trim(),
+        to_addrs: document.getElementById('smtp-to').value.split(/[,，;]/).map(s => s.trim()).filter(Boolean)
+      }
+    }
+  };
+}
+
+async function saveSettings() {
+  const updates = collectSettingsForm();
+  try {
+    await callTool('relay_settings', { updates });
+    showToast('配置已保存并立即生效');
+    refreshAll({ manual: true });
+  } catch (e) { showToast(`保存失败：${e.message}`); }
+}
+
+async function testSmtp() {
+  const updates = collectSettingsForm();
+  try {
+    const res = await callTool('relay_settings', { updates, test_smtp: true });
+    const t = res?.structuredContent?.smtp_test || {};
+    showToast(t.message || (t.ok ? '测试邮件发送成功' : '测试邮件发送失败'));
+    refreshAll({ manual: true });
+  } catch (e) { showToast(`SMTP 测试失败：${e.message}`); }
+}
+
+updateLiveControls();
+restartAutoRefreshTimer();
+postRpc({
+  id: 1,
+  method: 'ui/initialize',
+  params: {
+    appInfo: { name: 'codex-relay-castor-monitor', version: '1.0.0' },
+    appCapabilities: { availableDisplayModes: ['inline'] },
+    protocolVersion: '2026-01-26'
+  }
+});
+</script>
+</body>
+</html>

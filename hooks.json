@@ -1,0 +1,11 @@
+{
+  "codex-relay-castor-wakeup": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 mcp/hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

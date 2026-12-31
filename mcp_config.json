@@ -1,0 +1,60 @@
+{
+  "mcpServers": {
+    "relay": {
+      "command": "python",
+      "args": [
+        "mcp/mcp_bootstrap.py"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "timeoutSeconds": -1,
+      "tools": {
+        "relay_dispatch": {
+          "eager": false,
+          "background": "always"
+        },
+        "relay_resume": {
+          "eager": false,
+          "background": "always"
+        },
+        "relay_steer": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_status": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_worktree_status": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_cleanup_worktree": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_cleanup_stale": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_settings": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_cancel": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_feedback": {
+          "eager": false,
+          "background": "off"
+        },
+        "relay_monitor": {
+          "eager": true,
+          "background": "off"
+        }
+      }
+    }
+  }
+}
