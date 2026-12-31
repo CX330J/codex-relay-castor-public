@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Codex & OpenCode Relay Castor（Public 版）交互式安装与更新脚本。
+# Codex & OpenCode Relay Castor 交互式安装与更新脚本。
 # 适配验证版本：Codex CLI 0.180.0 / OpenCode CLI 1.19.6 / Python 3.11+。
 # 绝不修改 ~/.codex/config.toml 或 ~/.gemini/config/config.json。
 set -euo pipefail
@@ -34,7 +34,7 @@ prompt_default() {
 }
 
 echo "====================================================="
-echo "  Codex & OpenCode Relay Castor 安装向导 (Public 版)"
+echo "  Codex & OpenCode Relay Castor 安装向导"
 echo "====================================================="
 echo "适配版本参考：Codex CLI 0.180.0 | OpenCode CLI 1.19.6 | Python 3.11+"
 echo "本机环境检测："

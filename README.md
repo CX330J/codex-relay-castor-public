@@ -1,12 +1,10 @@
 <div align="center">
   <img src="assets/avatar.png" alt="Codex & OpenCode Relay Castor" width="220" height="220" style="border-radius: 24px;" />
   <h1>Codex & OpenCode Relay Castor</h1>
-  <p><strong>Antigravity 统一操控 Codex CLI 与 OpenCode CLI 的异步编排插件（Public 版）</strong></p>
+  <p><strong>Antigravity 统一操控 Codex CLI 与 OpenCode CLI 的异步编排插件</strong></p>
 </div>
 
 这是一个面向 Antigravity（桌面端与 `agy` CLI）的独立异步编排插件：让 Antigravity 在受管 Git Worktree 中统一调度 **Codex CLI** 与 **OpenCode CLI**，提供零轮询自动唤醒、动态可调上下文窗口与轮次阈值、跨段 `HANDOFF.md` 平滑交接、中文监控面板与交互式安装向导。
-
-> 本仓库为公开版本，**不包含**任何本地代理服务，也不绑定特定供应商或私有网关地址。
 
 ## 适配版本
 

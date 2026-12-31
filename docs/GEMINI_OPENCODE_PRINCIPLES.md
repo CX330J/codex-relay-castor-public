@@ -1,6 +1,6 @@
 # Gemini 原生协议与 OpenCode CLI 调用原理
 
-本文档说明 `codex-relay-castor-public` 中 **OpenCode CLI + Gemini 原生协议** 的调用原理、路由规范、上下文管理、热重载机制与安全边界。本公开版本不包含任何本地代理服务，所有网关地址与模型别名均通过配置或环境变量传入。
+本文档说明 `codex-relay-castor-public` 中 **OpenCode CLI + Gemini 原生协议** 的调用原理、路由规范、上下文管理、热重载机制与安全边界。所有网关地址与模型别名均通过配置或环境变量传入。
 
 ## 1. 总体调用链路
 
