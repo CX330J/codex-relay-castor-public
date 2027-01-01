@@ -17,8 +17,8 @@
 任务唤醒后，优先读取返回 JSON 中的 `relay_state` 与 `agy_continuation`：
 - 若 `recommended_action == "resume_same_session"`（例如尚未同时满足 `user_turns >= 2` 与 `assistant_turns >= 21`，或需要真实验收修复）：不得提前结案，直接沿用原 `task_id` 调用 `relay_resume` 发送真实代码审查/测试验证指令并再次进入零 Token 休眠。
 - 若 `recommended_action == "handoff_new_session"`（已达 70~92 轮 / 100 轮或 100 次调用上限，或 180K~250K 上下文或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
-- 若 `recommended_action == "degraded_auto_restarted"`（插件已在检测到降智的瞬间自动并发重派了干净新任务 `agy_continuation.auto_restarted_task_id`，原对话在 22~30 轮结束并已清理工作树）：**切勿重复派发新任务！** 等待新任务自动唤醒即可。
-- 若 `recommended_action == "degraded_reject_and_restart"`（尚未自动重开时的兜底：命中 `top_p < 0.999` 疑似降智，已在 **22~30 轮**直接打回结束并自动清理对应工作树）：**严禁沿用旧工作树或合入代码！** 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch` 重新开启干净新任务（上限 **8 次**，携带 `degraded_review_round`、`review_source_task_id`、`review_history`）。
+- 若 `recommended_action == "degraded_auto_restarted"`（插件已在检测到降智的瞬间自动并发重派了干净新任务 `agy_continuation.auto_restarted_task_id`，原对话必须照常跑满 **40~50 轮**、满足真实工具调用与配对结果闭环、`user_turns >= 2` 且等待在途工具排空后再自然结束并清理工作树）：**切勿重复派发新任务！** 等待新任务自动唤醒即可。
+- 若 `recommended_action == "degraded_reject_and_restart"`（尚未自动重开时的兜底：命中 `top_p < 0.999` 疑似降智，已在跑满 **40~50 轮**与完整工具调用/配对结果闭环后打回结束并自动清理对应工作树）：**严禁沿用旧工作树或合入代码！** 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch` 重新开启干净新任务（上限 **8 次**，携带 `degraded_review_round`、`review_source_task_id`、`review_history`）。
 - 若 `recommended_action == "degraded_retry_limit_reached"`（降智打回重开已达 8/8 次上限）：**停止继续重开第 9 次！** 对应工作树已自动清理，主模型 AGY 必须立即将 `agy_continuation.agy_report` 完整汇报给用户并等待人工决策。
 - 若 `recommended_action == "degraded_quarantine_review"` / `"degraded_review_limit_reached"`（仅在手动切换回 `pause_and_review` 模式时触发）：**严禁直接合入主线！** 按 `agy_continuation.next_call_params` 派发独立满血审查，或在跑满上限后将隔离目录报告汇报给用户。
 - 若 `recommended_action == "ready_for_accept"`：独立审查 `git diff` 并运行构建/测试验收。
@@ -26,7 +26,7 @@
 ## 4. 高质量工程提示词与防重复派发规范（Codex CLI 与 OpenCode CLI 全部适用）
 - **开局首问（`spec`）**：无论是 Codex CLI 还是 OpenCode CLI（Gemini），除非用户明确要求原样直发，否则每个 `spec` 必须具体且互不重复（杜绝套用同模板刷量），写清：①具体工程目标、②涉及的相关模块与依赖（明确只改任务必需文件）、③技术约束、④可验证的针对性测试命令与验收标准，并明确要求走完「独立定位根因 → 联动多文件实施 → 针对性验证 → 失败自主纠偏」完整闭环；严禁把单轮问答、只查一行或无关小改动单独开会话（分档近 50 条窗口**无短会话豁免**，S 档需 ≥95% 通过率 + 复杂多文件工程质量）。
 - **防 Top 3 失败原因与预警头对齐**：
-  - 每次发起工具调用必须等待配对结果返回后再收尾/交接（防 `工具执行结果缺失`）；结束前用完整简洁语句输出结构化结论与实测证据（防 `回复中途结束`）；自动续接遵循「单次失败即停止」避免循环短会话。
+  - 每次发起工具调用必须等待配对结果返回后再收尾/交接/中断（插件侧 `turn/interrupt` 前自动等待 `active_tool_items` 排空 25s，防 `工具执行结果缺失`）；降智原对话同样必须走完 **40~50 轮**、真实工具调用与 `user_turns >= 2` 完整闭环，严禁提前裸停或中途截断。结束前用完整简洁语句输出结构化结论与实测证据（防 `回复中途结束`）；自动续接遵循「单次失败即停止」避免循环短会话。
   - 网关响应头 `X-Pirten-Handoff-Status` 为 `warn`（上限 70%）时平滑收口并写入精简脱敏 6 段式 `HANDOFF.md`（≤800 字 / ≤120 行，含排雷、勿动边界及**一句含具体子任务与可验证验收结果的可复制开场白**）；为 `rotate_required` 时立刻优雅软停切换新会话。
   - 黄金加分区间 **58–75 轮**（单场合格且符合计奖条件时榜单积分额外 `+10%`，不凑轮数）。
   - Gemini 仅限 OpenCode 接入、共享 8 并发（高负载优先续聊，S/A 优先），安全复核期间暂停 Gemini 调用。
