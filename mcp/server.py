@@ -8,7 +8,7 @@ Features:
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Custom read-only provider keyword detection (default: ['relay', 'proxy'])
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 80~90 turn & 180K~250K native turn/steer + in-server closed-loop handoff
+- 56~72 turn (80 cap / 95 calls) & 180K~250K native turn/steer + in-server closed-loop handoff
 - Secret false-positive preflight guard & multi-agent duplicate dispatch guard
 - Native worktree status, configurable git-push gate, and compact cleanup
 - Dual-mode UI negotiation: full Chinese Monitor panel on AGY App + text fallback on AGY CLI
@@ -1452,7 +1452,7 @@ def _execute_closed_loop(
                     )
                     return {
                         "action": "steer",
-                        "reason": "80_turn_or_180k_handoff",
+                        "reason": "56_turn_or_180k_handoff",
                         "text": build_native_steer_instruction(
                             assistant_turns=seg_assistant_turns,
                             context_input_tokens=seg_context_tokens,
@@ -2044,7 +2044,7 @@ def _execute_closed_loop(
                 or err_class in ("http_400_context_overflow", "http_400_credential_block", "max_turns_100")
             )
 
-            # Branch B: Golden Turn-2 before handoff (land at user_turns=2, assistant_turns=82~90!)
+            # Branch B: Golden Turn-2 before handoff (land at user_turns=2, assistant_turns=58~75!)
             if (
                 hit_handoff_window
                 and not hard_rollover
@@ -2772,7 +2772,7 @@ def handle_relay_resume(
     if not meta.get("session_id"):
         raise ValueError(f"任务 `{task_id}` 缺少 session_id，无法续接。")
 
-    # Hard block resume if previous round already tripped 80~92 turn / 180K~250K / 400 rollover
+    # Hard block resume if previous round already tripped 56~72 turn / 180K~250K / 400 rollover
     compliance = ((meta.get("relay_state") or {}).get("compliance")) or {}
     if compliance.get("resume_blocked") and not args.get("force_resume"):
         return (
@@ -2781,7 +2781,7 @@ def handle_relay_resume(
                 "blocked": True,
                 "reason": "resume_blocked_rollover_required",
                 "message": (
-                    f"任务 `{task_id}` 已达到 80~100 轮或 180K~250K 交接熔断线，禁止对原 session 继续 resume（以免触发 HTTP 400）。"
+                    f"任务 `{task_id}` 已达到 56~80 轮（95 次调用上限）或 180K~250K 交接熔断线，禁止对原 session 继续 resume（以免触发 HTTP 400）。"
                     "请直接使用 agy_continuation.next_call_params 调用 relay_dispatch 开启新段接力会话。"
                 ),
                 "agy_continuation": meta.get("agy_continuation"),
@@ -3124,7 +3124,7 @@ def handle_relay_monitor(args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
             tp_tag = f" | top_p={tp_val}"
         lines.append(
             f"- [{disp_status}] {t['task_id']} ({tag} · {t.get('effective_model') or '-'}) | "
-            f"用户 {t['user_turns']} 轮 · 助手 {t['assistant_turns']}/100 轮 · 上下文 {int(t['context_input_tokens'] or 0) // 1000}K/250K{tp_tag} | "
+            f"用户 {t['user_turns']} 轮 · 助手 {t['assistant_turns']}/80 轮 · 上下文 {int(t['context_input_tokens'] or 0) // 1000}K/250K{tp_tag} | "
             f"{t.get('current_activity') or '—'}"
         )
     return payload, "\n".join(lines)
@@ -3135,7 +3135,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "name": "relay_dispatch",
         "description": (
             "异步派发开发任务到本机 Codex CLI（原生 app-server 双向事件流，background: always 零 Token 休眠唤醒）。"
-            "仅在命中自定义供应商关键词（默认 relay / proxy）时启用两轮用户交互与 >20 轮保底、80~90 轮原生 turn/steer 与全自动交接闭环；"
+            "仅在命中自定义供应商关键词（默认 relay / proxy）时启用两轮用户交互与 >20 轮保底、56~72 轮（80 轮 / 95 次上限）原生 turn/steer 与全自动交接闭环；"
             "绝不修改本机原有 ~/.codex/config.toml。调用后严禁轮询或 sleep，请直接等待自动唤醒。"
         ),
         "inputSchema": {
@@ -3184,7 +3184,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "name": "relay_resume",
         "description": (
             "在同一 Codex 会话内异步发送真实审查意见或测试续接指令（background: always 零 Token 休眠唤醒）。"
-            "若原会话已达 80~100 轮或 180K~250K 交接熔断线，将自动拦截并提示改用 relay_dispatch 无缝开启新段。"
+            "若原会话已达 56~80 轮（95 次调用上限）或 180K~250K 交接熔断线，将自动拦截并提示改用 relay_dispatch 无缝开启新段。"
         ),
         "inputSchema": {
             "type": "object",
@@ -3277,7 +3277,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "relay_settings",
-        "description": "读取或更新 Codex Relay Castor 配置（自定义供应商关键词、降智监测与本地 SMTP 告警、工作树自动清理、Windows 沙箱防锁死、80~90 轮自动交接、双底线保底等）。传 test_smtp=true 可测试本地 SMTP 告警邮件连通性。",
+        "description": "读取或更新 Codex Relay Castor 配置（自定义供应商关键词、降智监测与本地 SMTP 告警、工作树自动清理、Windows 沙箱防锁死、56~72 轮（80 轮 / 95 次上限）自动交接、双底线保底等）。传 test_smtp=true 可测试本地 SMTP 告警邮件连通性。",
         "_meta": {"ui": {"visibility": ["model", "app"]}},
         "inputSchema": {
             "type": "object",

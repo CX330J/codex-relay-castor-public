@@ -38,7 +38,7 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert p_pol["skip_context_handoff"] is False
     assert p_pol["steer_context_tokens"] == 180000
     assert p_pol["hard_interrupt_context_tokens"] == 225000
-    assert p_pol["hard_max_turns"] == 100
+    assert p_pol["hard_max_turns"] == 80
 
     x_pol = relay_engine.resolve_compaction_policy(
         settings=settings,
@@ -49,8 +49,8 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert x_pol["auto_compact_token_limit"] == 235000
     assert x_pol["skip_context_handoff"] is True
     assert x_pol["hard_interrupt_context_tokens"] == 258000
-    assert x_pol["steer_handoff_turns"] == 80
-    assert x_pol["hard_interrupt_turns"] == 92
+    assert x_pol["steer_handoff_turns"] == 56
+    assert x_pol["hard_interrupt_turns"] == 72
 
     g_pol = relay_engine.resolve_compaction_policy(
         settings=settings,

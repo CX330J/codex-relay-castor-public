@@ -3,7 +3,7 @@
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Native rollout-*.jsonl cross-check reader (user_turns, assistant_turns, context_input_tokens)
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 80~90 turn & 180K~250K native steer + closed-loop handoff decision state machine
+- 56~72 turn (80 cap / 95 calls) & 180K~250K native steer + closed-loop handoff decision state machine
 """
 
 from __future__ import annotations
@@ -473,7 +473,7 @@ def classify_error(error_text: str) -> Optional[str]:
         or ("400" in low and ("context" in low or "token" in low or "compact" in low or "compress" in low))
     ):
         return "http_400_context_overflow"
-    if "100" in low and ("turn" in low or "call" in low or "limit" in low or "上限" in low):
+    if ("80" in low or "95" in low or "100" in low) and ("turn" in low or "call" in low or "limit" in low or "上限" in low or "轮" in low or "次" in low):
         return "max_turns_100"
     return "generic_error"
 
@@ -611,9 +611,11 @@ def resolve_compaction_policy(
     `/responses/compact` outcomes (`observed_capability`: supported | unsupported | unknown).
     """
     th = settings.get("thresholds") if isinstance(settings.get("thresholds"), dict) else {}
-    base_hard_turns = int(th.get("hard_max_turns", 100))
-    base_steer_turns = int(th.get("steer_handoff_turns", 80))
-    base_interrupt_turns = int(th.get("hard_interrupt_turns", 92))
+    base_hard_turns = int(th.get("hard_max_turns", 80))
+    base_steer_turns = int(th.get("steer_handoff_turns", 56))
+    base_interrupt_turns = int(th.get("hard_interrupt_turns", 72))
+    base_hard_calls = int(th.get("hard_max_calls", 95))
+    base_steer_calls = int(th.get("steer_handoff_calls", 67))
     base_hard_ctx = int(th.get("hard_max_context_tokens", 250000))
     base_steer_ctx = int(th.get("steer_context_tokens", 180000))
     base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 225000))
@@ -743,6 +745,8 @@ def resolve_compaction_policy(
     hard_max_turns = int(profile.get("hard_max_turns") or base_hard_turns)
     steer_turns = int(profile.get("steer_handoff_turns") or base_steer_turns)
     hard_interrupt_turns = int(profile.get("hard_interrupt_turns") or base_interrupt_turns)
+    hard_max_calls = int(profile.get("hard_max_calls") or base_hard_calls)
+    steer_calls = int(profile.get("steer_handoff_calls") or base_steer_calls)
 
     return {
         "mode": mode,
@@ -761,6 +765,8 @@ def resolve_compaction_policy(
         "hard_max_turns": hard_max_turns,
         "steer_handoff_turns": steer_turns,
         "hard_interrupt_turns": hard_interrupt_turns,
+        "hard_max_calls": hard_max_calls,
+        "steer_handoff_calls": steer_calls,
     }
 
 
@@ -990,7 +996,7 @@ def build_relay_developer_instructions(
     backend: Optional[str] = None,
 ) -> str:
     """Build task-adaptive built-in engineering instructions without static repeated boilerplate."""
-    steer_turns = thresholds.get("steer_handoff_turns", 80)
+    steer_turns = thresholds.get("steer_handoff_turns", 56)
     steer_ctx_k = thresholds.get("steer_context_tokens", 180000) // 1000
     hard_max_ctx_k = thresholds.get("hard_max_context_tokens", 250000) // 1000
     min_user_turns = thresholds.get("min_user_turns", 2)
@@ -1156,7 +1162,7 @@ def build_native_steer_instruction(
     thresholds: Dict[str, int],
 ) -> str:
     ctx_k = context_input_tokens // 1000
-    hard_turns = thresholds.get("hard_max_turns", 100)
+    hard_turns = thresholds.get("hard_max_turns", 80)
     return (
         f"当前会话已接近安全交接边界（{assistant_turns}/{hard_turns} 步，上下文约 {ctx_k}K / 250K），请立即平稳收口：\n"
         "1. 停止开启新的功能改动；\n"
@@ -1696,10 +1702,12 @@ def evaluate_session_state(
     user_turns = int(metrics.get("user_turns") or 0)
     assistant_turns = int(metrics.get("assistant_turns") or 0)
     context_tokens = int(metrics.get("context_input_tokens") or 0)
-    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 100))
+    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 80))
     hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 250000))
-    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 80))
-    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 92))
+    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 56))
+    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 72))
+    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 95))
+    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 67))
     steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 180000))
     hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 225000))
     skip_ctx_handoff = bool(cp.get("skip_context_handoff", False))
@@ -1798,6 +1806,9 @@ def evaluate_session_state(
             "model_context_window": metrics.get("model_context_window"),
             "cache_hit_ratio": metrics.get("cache_hit_ratio"),
             "tool_calls": int(metrics.get("tool_calls") or 0),
+            "remaining_calls_to_limit": max(0, hard_max_calls - int(metrics.get("tool_calls") or 0)),
+            "hard_max_calls": hard_max_calls,
+            "steer_handoff_calls": steer_calls,
             "missing_tool_outputs": int(metrics.get("missing_tool_outputs") or 0),
         },
         "degradation": deg,
@@ -2137,7 +2148,7 @@ def evaluate_session_state(
             "recommended_action": "resume_same_session",
             "reason": (
                 f"当前已达 {assistant_turns} 轮交接窗口，但 user_turns={user_turns}(<{min_user})；"
-                "请趁剩余轮数余量调用一次简短 relay_resume 完成终审并定稿 HANDOFF.md，稳落 80~90 轮黄金区后再换新会话。"
+                "请趁剩余轮数余量调用一次简短 relay_resume 完成终审并定稿 HANDOFF.md，稳落 58~75 轮黄金区后再换新会话。"
             ),
             "next_tool": "relay_resume",
             "next_call_params": {

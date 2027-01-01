@@ -103,8 +103,8 @@ class TestClosedLoopE2E(unittest.TestCase):
             command_override=[sys.executable, MOCK_SERVER_PY],
         )
         self.assertFalse(is_err)
-        self.assertGreaterEqual(payload["relay_state"]["metrics"]["assistant_turns"], 92)
-        self.assertLess(payload["relay_state"]["metrics"]["assistant_turns"], 100)
+        self.assertGreaterEqual(payload["relay_state"]["metrics"]["assistant_turns"], 72)
+        self.assertLess(payload["relay_state"]["metrics"]["assistant_turns"], 80)
         self.assertTrue(payload["relay_state"]["compliance"]["resume_blocked"])
         self.assertEqual(payload["agy_continuation"]["recommended_action"], "handoff_new_session")
         self.assertTrue((self.workdir / "HANDOFF.md").is_file())

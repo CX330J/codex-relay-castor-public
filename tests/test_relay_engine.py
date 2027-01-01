@@ -237,6 +237,8 @@ class TestRelayEngine(unittest.TestCase):
         self.assertEqual(classify_error("HTTP 429 rate limit exceeded"), "http_429_quota")
         self.assertEqual(classify_error("model codex-auto-review not available"), "auto_review_unsupported")
         self.assertEqual(classify_error("session reached 100 calls limit"), "max_turns_100")
+        self.assertEqual(classify_error("session reached 80 turns limit"), "max_turns_100")
+        self.assertEqual(classify_error("session reached 95 calls limit"), "max_turns_100")
 
     def test_websocket_preflight_skips_unsupported_provider_silently(self) -> None:
         # Provider explicitly sets supports_websockets = false -> skip silently with no error
@@ -302,11 +304,11 @@ class TestRelayEngine(unittest.TestCase):
         self.assertFalse(ps1["compliance"]["meets_min_assistant_turns"])
         self.assertEqual(cont1["recommended_action"], "resume_same_session")
 
-        # Hit 92 turns -> resume_blocked & handoff_new_session
+        # Hit 72 turns -> resume_blocked & handoff_new_session
         ps2, cont2 = evaluate_session_state(
             provider_info=p_info,
             settings=settings,
-            metrics={"user_turns": 2, "assistant_turns": 93, "context_input_tokens": 195000},
+            metrics={"user_turns": 2, "assistant_turns": 73, "context_input_tokens": 195000},
             report={"status": "partial", "open_issues": ["more tests"]},
             status="completed",
             error_text="",
@@ -324,11 +326,11 @@ class TestRelayEngine(unittest.TestCase):
         self.assertEqual(cont2["next_tool"], "relay_dispatch")
         self.assertEqual(cont2["next_call_params"]["reuse_worktree_from"], "t2")
 
-        # Cleanly completed at 80 turns with informational open_issues and empty next_steps -> ready_for_accept (no wasteful handoff)
+        # Cleanly completed at 56 turns with informational open_issues and empty next_steps -> ready_for_accept (no wasteful handoff)
         ps3, cont3 = evaluate_session_state(
             provider_info=p_info,
             settings=settings,
-            metrics={"user_turns": 2, "assistant_turns": 80, "context_input_tokens": 144000},
+            metrics={"user_turns": 2, "assistant_turns": 56, "context_input_tokens": 144000},
             report={"status": "completed", "open_issues": ["实体手机未连接"], "next_steps": []},
             status="completed",
             error_text="",

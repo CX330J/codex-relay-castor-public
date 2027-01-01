@@ -150,7 +150,7 @@ def main() -> int:
                 time.sleep(0.05)
                 if was_steered:
                     break
-            elif scenario in ("steer_80_and_handoff", "handoff_seg2_high_assistant_turn1") and seg_num == 1 and turn_num == 1 and idx >= 80:
+            elif scenario in ("steer_80_and_handoff", "handoff_seg2_high_assistant_turn1") and seg_num == 1 and turn_num == 1 and idx >= 56:
                 # Give server reader thread a tiny moment to process tokenUsage and fire turn/steer
                 time.sleep(0.03)
                 with lock:
@@ -163,7 +163,7 @@ def main() -> int:
                                 encoding="utf-8",
                             )
                         break
-            elif scenario == "redline_92_interrupt" and idx >= 90:
+            elif scenario == "redline_92_interrupt" and idx >= 70:
                 time.sleep(0.03)
             elif scenario not in ("steer_80_and_handoff", "handoff_seg2_high_assistant_turn1", "redline_92_interrupt") and idx >= 22:
                 time.sleep(0.02)

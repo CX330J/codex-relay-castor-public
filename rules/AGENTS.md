@@ -16,7 +16,7 @@
 ## 3. 严格消费 `agy_continuation` 与 `relay_state` 闭环
 任务唤醒后，优先读取返回 JSON 中的 `relay_state` 与 `agy_continuation`：
 - 若 `recommended_action == "resume_same_session"`（例如尚未同时满足 `user_turns >= 2` 与 `assistant_turns >= 21`，或需要真实验收修复）：不得提前结案，直接沿用原 `task_id` 调用 `relay_resume` 发送真实代码审查/测试验证指令并再次进入零 Token 休眠。
-- 若 `recommended_action == "handoff_new_session"`（已达 80~90 轮或 180K~250K 上下文或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
+- 若 `recommended_action == "handoff_new_session"`（已达 56~72 轮 / 80 轮或 95 次调用上限，或 180K~250K 上下文或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
 - 若 `recommended_action == "degraded_auto_restarted"`（插件已在检测到降智的瞬间自动并发重派了干净新任务 `agy_continuation.auto_restarted_task_id`，原对话在 22~30 轮结束并已清理工作树）：**切勿重复派发新任务！** 等待新任务自动唤醒即可。
 - 若 `recommended_action == "degraded_reject_and_restart"`（尚未自动重开时的兜底：命中 `top_p < 0.999` 疑似降智，已在 **22~30 轮**直接打回结束并自动清理对应工作树）：**严禁沿用旧工作树或合入代码！** 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch` 重新开启干净新任务（上限 **8 次**，携带 `degraded_review_round`、`review_source_task_id`、`review_history`）。
 - 若 `recommended_action == "degraded_retry_limit_reached"`（降智打回重开已达 8/8 次上限）：**停止继续重开第 9 次！** 对应工作树已自动清理，主模型 AGY 必须立即将 `agy_continuation.agy_report` 完整汇报给用户并等待人工决策。
@@ -35,7 +35,7 @@
 - 验收通过（且在启用 `require_git_push_before_cleanup` 时完成 `git push`）后，调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积 Worktree、临时本地分支与大体积过程日志（保留轻量 `meta.json` 与遥测汇总），防止本地文件堆积。
 
 ## 7. OpenCode CLI 与 Codex CLI 统一调用规范（`codex-relay-castor`）
-- **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、80~90 轮与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
+- **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、56~72 轮（80 轮 / 95 次调用上限）与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
 - **Codex CLI 渠道规则（通配符配置，默认参数可动态调整）**：
   - 不可压缩类通道（`relay_strict`）：默认 250K 上下文、**禁用自动压缩**（180K 提醒 / 225K 硬停交接），可通过 `settings.json`、`relay_settings` 或环境变量动态修改。
   - 可压缩兼容类通道（`relay_compat`）：默认 272K 上下文、允许 Codex 原生压缩（235K 自动压缩 / 258K 红线，100 轮内可不新开会话）。
@@ -43,6 +43,6 @@
 - **OpenCode CLI（`*gemini*` / `*neon*` 通用规则）**：
   - **固定使用原生 Gemini 模型协议**：派发时传 `backend="opencode"` 与 `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），走 `@ai-sdk/google` 原生协议（`http://<gateway-host>:<gateway-port>/v1beta/models`）；严禁切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考档位全程锁定为 `high`（`variant="high"`，可通过 `OPENCODE_LOCKED_VARIANT` 调整），**严禁动态降档、改档或关闭思考**；标题与轻量辅助请求固定走 `<aux-small-model>`。
-  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），到达 170K/210K（可动态配置）或 80~90 轮时通过 `HANDOFF.md` 无缝开新会话接续。
+  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），到达 170K/210K（可动态配置）或 56~72 轮时通过 `HANDOFF.md` 无缝开新会话接续。
   - **Gemini 专属上下文精控与 20 轮小步推进内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的上下文精控约束（先检索行号再按 100~200 行局部读取、禁止单轮并行读多份大文件、按项目技术栈裁剪编译/测试/日志回显、采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏），避免过早触及上限（默认 250K，可动态调整）。
-  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，80~90 轮与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。
+  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，56~72 轮（80 轮 / 95 次调用上限）与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。

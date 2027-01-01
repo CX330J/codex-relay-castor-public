@@ -29,7 +29,7 @@ Antigravity / MCP 客户端
      - 隔离外部无关 MCP，减少无关工具 Schema 对上下文窗口的占用。
 4. **双底线与 `HANDOFF.md` 交接闭环**：
    - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整）。
-   - 到达软提醒/硬停水位或 80~90 轮时，通过 `HANDOFF.md` 交接并原地复用同一 Worktree 开启新会话接续。
+   - 到达软提醒/硬停水位或 56~72 轮（80 轮 / 95 次调用上限）时，通过 `HANDOFF.md` 交接并原地复用同一 Worktree 开启新会话接续。
 5. **Gemini 专属上下文精控提示词（非 Gemini 模型零影响）**：
    - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈的精控指令：
      - 先检索定位行号，再按 100~200 行局部读取，禁止单轮并行展开多份大文件；

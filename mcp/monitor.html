@@ -448,7 +448,7 @@ function renderTasks(tasks) {
         </div>
         <div class="meters">
           <div>
-            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/100（保底 21 · 交接 80~90）</span><span>${aPct}%</span></div>
+            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/80（保底 21 · 交接 56~72 · 95 次上限）</span><span>${aPct}%</span></div>
             <div class="bar"><span style="width:${aPct}%;background:${barColor(aPct)}"></span></div>
           </div>
           <div>
@@ -631,7 +631,7 @@ function renderSettings(s) {
           <input id="set-min-turns" type="checkbox" ${s.auto_enforce_min_turns ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
-          <span>80~90 轮 / 180K 上下文原地全自动跨段交接（零 Token 休眠）</span>
+          <span>56~72 轮（80 轮 / 95 次上限） / 180K 上下文原地全自动跨段交接（零 Token 休眠）</span>
           <input id="set-auto-handoff" type="checkbox" ${s.auto_handoff ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
@@ -642,8 +642,8 @@ function renderSettings(s) {
 
       <div class="grid-form" style="margin-top:12px;">
         <div class="field"><label>最小助手轮数（&gt;20）</label><input id="th-min-a" type="number" class="input" value="${th.min_assistant_turns || 21}" /></div>
-        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 80}" /></div>
-        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 92}" /></div>
+        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 56}" /></div>
+        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 72}" /></div>
         <div class="field"><label>上下文交接预警 (tokens)</label><input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 180000}" /></div>
       </div>
 
@@ -793,8 +793,8 @@ function collectSettingsForm() {
     live_turn_guard: document.getElementById('set-live-guard').checked,
     thresholds: {
       min_assistant_turns: Number(document.getElementById('th-min-a').value) || 21,
-      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 80,
-      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 92,
+      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 56,
+      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 72,
       steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 180000
     },
     degradation: {
