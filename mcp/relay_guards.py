@@ -16,6 +16,8 @@ DEFAULT_SAMPLE_REPLACEMENT = "cfg_val"
 
 SAFE_PLACEHOLDER_WORDS = (
     "cfg_val",
+    "local_val",
+    "local_sample_value",
     "example",
     "placeholder",
     "dummy",
@@ -46,13 +48,18 @@ SECRET_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("jwt_like", re.compile(r"\beyJ[A-Za-z0-9_\-]{6,}\.eyJ[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}\b")),
     (
         "authorization_bearer",
-        re.compile(r"(?i)\bAuthorization\s*[:=]\s*['\"]?Bearer\s+([A-Za-z0-9._\-]{10,})['\"]?"),
+        re.compile(r"(?i)\bAuthorization\s*[:=]\s*['\"]?(?:(?:Bearer|Basic|Token|Digest)\s+)?([A-Za-z0-9._\-+/=]{6,})['\"]?"),
     ),
     (
         "token_field_value",
         re.compile(
-            r"(?i)\b(?:access_token|refresh_token|id_token|api_key|apikey|client_secret|bearer_token)"
-            r"\s*[:=]\s*['\"]?([A-Za-z0-9._\-]{10,})['\"]?"
+            r"(?i)\b(?:access_token|refresh_token|id_token|auth_token|oauth_token|bearer_token|"
+            r"session_token|csrf_token|bot_token|token|api_key|apikey|access_key|private_key|"
+            r"signing_key|master_key|secret_key|auth_key|client_secret|api_secret|app_secret|"
+            r"webhook_secret|signing_secret|jwt_secret|secret|password|passwd|pwd|passphrase|"
+            r"credential|x-api-key|x-auth-token|x-access-token|x-csrf-token|x-session-token|"
+            r"set-cookie|cookie)"
+            r"\s*[:=]\s*['\"]?([A-Za-z0-9._\-+/=]{6,})['\"]?"
         ),
     ),
 ]
