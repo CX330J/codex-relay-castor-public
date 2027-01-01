@@ -1121,27 +1121,27 @@ def build_relay_developer_instructions(
         target_users = max(2, int(min_user_turns))
         if gem_idx == 0:
             gemini_budget_block = (
-                f"上下文体积与渐进节奏控制（{scope_subject} · 上限 {hard_max_ctx_k}K）：\n"
-                "1. 先检索再局部读取：先用检索命令（如 `rg -n` / 符号定位）锁定精确文件路径与行号，再按行段读取目标函数或代码块周边约 100~200 行；严禁单轮并行读取多个完整大文件或一次性把大量无关代码装入上下文。\n"
-                f"2. 裁剪命令回显体积：{trim_hint}，防止单次编译、测试或日志回显直接消耗数万 tokens。\n"
-                f"3. 小步闭环稳步推进：采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」的渐进节奏，把每次工具调用与上下文增长控制在精简可控范围内，确保在 {hard_max_ctx_k}K 上限内平稳走完完整工程验证（自然支撑约 {target_turns} 步左右有效迭代与 {target_users} 轮用户交互，避免 7~11 步过早触顶）。\n"
-                f"4. 禁压缩与平滑交接：保持关闭自动/手动上下文压缩（`/compact`），且不在同一会话中途切换模型；待已稳定推进超过 15~20 步且上下文接近 75%（约 {steer_ctx_k}K / {hard_max_ctx_k}K）时，再写入脱敏 `HANDOFF.md` 平滑开启新会话。"
+                f"1M 大上下文与高深度思考准则（{scope_subject} · 上限 {hard_max_ctx_k}K）：\n"
+                "1. 充分释放全局视野：依托充裕上下文一次并行批量读取任务相关的完整源码、调用方、类型定义与既有测试，避免碎片化按 100~200 行零星试探浪费轮数与调用次数。\n"
+                "2. 深度推演后再成块落改：每次动手前先把跨文件契约、状态流转、边界/空值/并发异常与回归风险想透，再按「完整读懂相关链路 → 深度推理 → 成块联动修改 → 跑聚焦验证」推进，确保在受限轮次内产出高质量深度改动。\n"
+                f"3. 保持高信噪比输出：{trim_hint}，不是怕爆窗口，而是避免冗长无用日志稀释注意力与无谓推高成本。\n"
+                f"4. 优先续聊与交接时机：保持关闭 `/compact` 且全程锁定高思考强度不变，不轻开新会话；仅在逼近交接轮数（{steer_turns} 步）或输入上下文接近 70%（约 {steer_ctx_k}K / {hard_max_ctx_k}K）时，再写入精简脱敏 `HANDOFF.md` 平滑交接。"
             )
         elif gem_idx == 1:
             gemini_budget_block = (
-                f"单轮体积约束与稳步迭代规范（适配{scope_subject} · {hard_max_ctx_k}K 上下文窗口）：\n"
-                "- 精准按行段读代码：优先检索定位行号，单次仅读取目标函数前后 100~200 行，避免单轮并行展开多个大文件全文。\n"
-                f"- 精简编译/测试/日志输出：{trim_hint}，杜绝单次工具返回占满数万 tokens。\n"
-                f"- 渐进式小步开发：遵循「定位一小块 → 修改 → 跑聚焦单测 → 推进下一处」的节奏，不要开局一次性加载大批无关源码，使会话在 {hard_max_ctx_k}K 窗口内从容跑满约 {target_turns} 轮左右有效工程步骤与 {target_users} 轮用户交互，避免早期上下文膨胀。\n"
-                f"- 严禁压缩与切模：全过程禁用 `/compact` 且保持模型不变；仅在稳定超过 15~20 轮且上下文临近 75%（约 {steer_ctx_k}K）时，整理脱敏 `HANDOFF.md` 交接下一段会话。"
+                f"大窗口深度工程策略（适配{scope_subject} · {hard_max_ctx_k}K 上下文窗口）：\n"
+                "- 批量完整读取：单轮内优先并行读全核心实现、上下游调用点与相关测试文件，保留全局架构视角，替代反复小片段翻页消耗宝贵轮次。\n"
+                "- 提高单轮思考深度：改代码前系统梳理接口契约、极端边界、错误处理与潜在副作用，以高信息密度完成跨文件联动修复与配套测试。\n"
+                f"- 精简日志去噪：{trim_hint}，只把高价值报错与结果摘要留在上下文里，兼顾推理锐度与成本控制。\n"
+                f"- 稳定续聊与平滑交接：全过程禁用 `/compact` 并维持高思考深度不变；高负载下优先原地续聊，直到临近 {steer_turns} 步或 {steer_ctx_k}K / {hard_max_ctx_k}K 时再落盘脱敏 `HANDOFF.md`。"
             )
         else:
             gemini_budget_block = (
-                f"长会话上下文精控要求（{scope_subject} · {hard_max_ctx_k}K 上限）：\n"
-                "• 局部读取策略：先检索确认精确行号，再按行段局部读取（每次约 100~200 行），不并行读取多份完整大文件。\n"
-                f"• 输出裁剪策略：{trim_hint}，避免冗长构建日志或全量堆栈快速吃空上下文预算。\n"
-                f"• 渐进验证节奏：坚持「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」的稳健步频，替代开局铺开大量无关文件，保障会话在 {hard_max_ctx_k}K 内稳定推进至约 {target_turns} 步左右有效助手迭代与 {target_users} 轮用户交互。\n"
-                f"• 交接时机约定：关闭 `/compact` 且中途不换模型，待稳定超过 15~20 步且输入上下文逼近 75%（约 {steer_ctx_k}K / {hard_max_ctx_k}K）时，写入脱敏 `HANDOFF.md` 平滑切入新会话。"
+                f"高思考深度与大上下文协同规范（{scope_subject} · {hard_max_ctx_k}K 上限）：\n"
+                "• 完整上下文建模：善用大窗口一次性并行加载目标模块全文、依赖接口与对应测试，减少无效探路调用，把有限轮数集中到核心分析与实现。\n"
+                "• 端到端深度推理：遵循「读全链路 → 深度推演方案与边界 → 成块联动改动 → 定向验证闭环」节奏，在 {target_turns}~{steer_turns} 轮与 {target_users} 轮交互内做出扎实可靠的工程结论。\n"
+                f"• 去噪裁剪回显：{trim_hint}，剔除冗余构建刷屏以保持模型注意力集中。\n"
+                f"• 禁压缩与交接红线：关闭 `/compact` 且全程不换模型、不降思考深度；达到 {steer_turns} 步或接近 {steer_ctx_k}K / {hard_max_ctx_k}K 时再生成精简脱敏 `HANDOFF.md` 交接下一段。"
             )
         sections.append(gemini_budget_block)
 
@@ -1212,8 +1212,7 @@ def build_min_turn_followup_prompt(
     obj_note = f"围绕「{objective.strip()[:100]}」" if isinstance(objective, str) and objective.strip() else ""
     var_idx = _stable_variant_index(f"{task_id}:{followup_index}:{files_hint}:{remaining_assistant}", 3)
     gemini_tip = (
-        "\n注意：请继续保持按行段局部读取（每次 100~200 行）、裁剪测试与构建输出回显（仅留摘要/尾部关键行），"
-        "小步聚焦推进以控制单轮上下文体积，切勿执行 `/compact`。"
+        "\n提示：请充分利用大上下文一次性并行读全相关改动文件、调用方与边界测试，深入分析根因与回归风险后再成块修复（仅裁剪冗余构建刷屏保持高信噪比），切勿执行 `/compact`。"
         if is_gemini_model(model_name, backend)
         else ""
     )
@@ -1583,8 +1582,7 @@ def build_handoff_opening_prompt(
     )
     if is_gemini_model(model_name, backend):
         lines.append(
-            "本段继续保持精简上下文策略：先检索定位行号再局部按行读取（单次 100~200 行，勿并行展开多份大文件），"
-            "裁剪编译与测试日志输出，采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步推进，禁用 `/compact`。"
+            "本段策略：善用 1M 大上下文一次性并行补齐关键依赖模块与测试上下文，深入推演跨文件契约与边界后再成块落改（保持高思考深度、仅裁剪冗余构建刷屏），减少无效探路轮次，禁用 `/compact`。"
         )
     return "\n".join(lines)
 

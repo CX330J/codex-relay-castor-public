@@ -43,6 +43,6 @@
 - **OpenCode CLI（`*gemini*` / `*neon*` 通用规则）**：
   - **固定使用原生 Gemini 模型协议**：派发时传 `backend="opencode"` 与 `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），走 `@ai-sdk/google` 原生协议（`http://<gateway-host>:<gateway-port>/v1beta/models`）；严禁切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考档位全程锁定为 `high`（`variant="high"`，可通过 `OPENCODE_LOCKED_VARIANT` 调整），**严禁动态降档、改档或关闭思考**；标题与轻量辅助请求固定走 `<aux-small-model>`。
-  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），到达 170K/210K（可动态配置）或 56~72 轮时通过 `HANDOFF.md` 无缝开新会话接续。
+  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限已提升至 **1M**（`700K` 提醒 / `850K` 硬停，GPT 维持 `250K`）；到达 700K/850K（可动态配置）或 56~72 轮时通过 `HANDOFF.md` 无缝开新会话接续。
   - **Gemini 专属上下文精控与 20 轮小步推进内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的上下文精控约束（先检索行号再按 100~200 行局部读取、禁止单轮并行读多份大文件、按项目技术栈裁剪编译/测试/日志回显、采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏），避免过早触及上限（默认 250K，可动态调整）。
   - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，56~72 轮（80 轮 / 95 次调用上限）与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。

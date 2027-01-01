@@ -58,8 +58,9 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     )
     assert g_pol["supports_compaction"] is False
     assert g_pol["skip_context_handoff"] is False
-    assert g_pol["steer_context_tokens"] == 170000
-    assert g_pol["hard_interrupt_context_tokens"] == 210000
+    assert g_pol["context_window"] == 1000000
+    assert g_pol["steer_context_tokens"] == 700000
+    assert g_pol["hard_interrupt_context_tokens"] == 850000
 
     # Gemini / Neon models must bypass all degradation detectors (no top_p, no shadow_no_top_p)
     g_deg = relay_engine.evaluate_provider_degradation(

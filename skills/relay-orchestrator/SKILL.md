@@ -44,7 +44,7 @@ description: >-
 - **OpenCode（`*gemini*` / `*neon*`）通用方式**：
   - 统一使用 `backend="opencode"` + `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），经原生 Gemini 协议（`@ai-sdk/google`）直连目标网关，禁止切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考强度全程锁定为 `high`（`variant="high"`，可经 `OPENCODE_LOCKED_VARIANT` 配置），禁止降档或关闭；轻量标题/辅助请求走 `<aux-small-model>`。
-  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），到 170K/210K 时由 `HANDOFF.md` 交接闭环接管。
+  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限 **1M**（700K/850K，GPT 维持 250K），到阈值或 56~72 轮时由 `HANDOFF.md` 交接闭环接管。
   - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 同样严格执行两轮用户交互 + `>= 21` 助手轮次跑满保底与 56~72 轮（80 轮 / 95 次调用上限）交接闭环；降智检测暂不加入 Gemini / Neon 模型（已配置 `detector: "disabled"`）。
 
 ## 5. 桌面端与 CLI 通用提示

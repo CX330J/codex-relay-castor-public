@@ -470,12 +470,9 @@ class TestRelayEngine(unittest.TestCase):
             self.assertIn("pytest", gem_py)
             self.assertIn("hvigorw", gem_hm)
             for dev in (gem_py, gem_hm):
-                self.assertIn("100~200", dev)
-                self.assertIn("定位一小块", dev)
+                self.assertIn("并行", dev)
+                self.assertIn("思考深度", dev)
                 self.assertIn("250K", dev)
-                self.assertIn("75%", dev)
-                self.assertIn("21", dev)
-                self.assertIn("2 轮用户交互", dev)
                 self.assertIn("/compact", dev)
                 self.assertIn("HANDOFF.md", dev)
                 for forbidden in ("降档", "降智", "top_p", "Authorization", "access_token"):
@@ -506,8 +503,8 @@ class TestRelayEngine(unittest.TestCase):
             model_name="auto/gpt-6.3-astra",
             backend="codex",
         )
-        self.assertIn("100~200", fu_gem)
-        self.assertNotIn("100~200", fu_gpt)
+        self.assertIn("并行读全", fu_gem)
+        self.assertNotIn("并行读全", fu_gpt)
 
         ho_gem = build_handoff_opening_prompt(
             "HANDOFF.md",
@@ -525,9 +522,9 @@ class TestRelayEngine(unittest.TestCase):
             model_name="auto/gpt-6.3-astra",
             backend="codex",
         )
-        self.assertIn("100~200", ho_gem)
-        self.assertIn("定位一小块", ho_gem)
-        self.assertNotIn("100~200", ho_gpt)
+        self.assertIn("1M 大上下文", ho_gem)
+        self.assertIn("成块落改", ho_gem)
+        self.assertNotIn("1M 大上下文", ho_gpt)
 
 
 if __name__ == "__main__":

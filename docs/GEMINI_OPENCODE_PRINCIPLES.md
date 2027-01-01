@@ -22,7 +22,7 @@ Antigravity / MCP 客户端
    - 默认启用 `lock_thinking_variant=True`，所有请求固定携带 `variant="high"`（可通过 `OPENCODE_LOCKED_VARIANT` 调整）。
    - 会话标题等轻量辅助请求通过 `small_model` 路由到轻量模型，避免消耗主模型额度或触发无工具调用限制。
 3. **默认禁止上下文自动压缩（可动态配置）**：
-   - `telemetry.py` 中对 Gemini / Neon 默认设置为 `supports_compaction: false`，`context_window: 250000`，`steer_context_tokens: 170000`，`hard_interrupt_context_tokens: 210000`。
+   - `telemetry.py` 中对 Gemini / Neon 默认设置为 `supports_compaction: false`，`context_window: 1000000`（1M），`steer_context_tokens: 700000`，`hard_interrupt_context_tokens: 850000`。
    - 可通过 `RELAY_OPENCODE_CONTEXT_WINDOW`、`RELAY_OPENCODE_STEER_CONTEXT_TOKENS`、`RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS` 环境变量或 `relay_settings` 动态调整。
    - 启动 OpenCode 子进程时，通过 `OPENCODE_CONFIG_CONTENT` 进程级注入：
      - `compaction: {"auto": false, "prune": false}`；

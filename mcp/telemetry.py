@@ -53,15 +53,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         },
         "gemini": {
             "supports_compaction": False,
-            "context_window": 250000,
-            "steer_context_tokens": 170000,
-            "hard_interrupt_context_tokens": 210000,
+            "context_window": 1000000,
+            "steer_context_tokens": 700000,
+            "hard_interrupt_context_tokens": 850000,
         },
         "neon": {
             "supports_compaction": False,
-            "context_window": 250000,
-            "steer_context_tokens": 170000,
-            "hard_interrupt_context_tokens": 210000,
+            "context_window": 1000000,
+            "steer_context_tokens": 700000,
+            "hard_interrupt_context_tokens": 850000,
         },
     },
     "disable_guardian_and_aux_features": True,  # 临时进程关闭 guardian_approval / guardian_reuse_parent_compaction / memories，禁止本地审核与后台副请求
