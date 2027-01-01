@@ -1457,6 +1457,7 @@ def _execute_closed_loop(
                             assistant_turns=seg_assistant_turns,
                             context_input_tokens=seg_context_tokens,
                             thresholds=th,
+                            tool_calls=seg_tool_calls,
                         ),
                     }
                 return None

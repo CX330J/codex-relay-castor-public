@@ -1160,15 +1160,32 @@ def build_native_steer_instruction(
     assistant_turns: int,
     context_input_tokens: int,
     thresholds: Dict[str, int],
+    tool_calls: int = 0,
 ) -> str:
     ctx_k = context_input_tokens // 1000
-    hard_turns = thresholds.get("hard_max_turns", 80)
+    hard_turns = int(thresholds.get("hard_max_turns", 80))
+    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 72))
+    hard_calls = int(thresholds.get("hard_max_calls", 95))
+    hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 250000)) // 1000
+    calls_part = f"，累计工具调用 {tool_calls}/{hard_calls}" if tool_calls > 0 else f"，调用上限 {hard_calls} 次"
+    is_urgent = (
+        assistant_turns >= max(hard_int_turns - 4, hard_turns - 12)
+        or context_input_tokens >= 200000
+        or (tool_calls > 0 and tool_calls >= max(hard_calls - 12, 1))
+    )
+    if is_urgent:
+        return (
+            f"当前会话已进入紧急交接红线（{assistant_turns}/{hard_turns} 步{calls_part}，上下文约 {ctx_k}K / {hard_ctx_k}K），请用 1~2 次工具调用立即收口，严禁撞顶：\n"
+            "1. 立刻停止新改动、停止大范围读文件、不要重跑全量或长耗时测试；\n"
+            "2. 基于当前已知事实，在根目录写入/更新精简脱敏 `HANDOFF.md`（≤800 字 / ≤120 行，严禁贴大段 diff 或全量日志），固定 6 段：①总目标与验收 ②已完成改动（仅路径+一句话） ③已跑测试与真实结果 ④已排雷/切勿重试方案 ⑤下一步 1~3 条精确指令（第 1 条可直接执行） ⑥勿动文件与约束（零密钥、零敏感词正则）；\n"
+            "3. 输出结构化交付报告（未完将 `status` 设为 `handoff_ready`，填 `handoff_file: \"HANDOFF.md\"` 和 `next_steps`）后立即结束。"
+        )
     return (
-        f"当前会话已接近安全交接边界（{assistant_turns}/{hard_turns} 步，上下文约 {ctx_k}K / 250K），请立即平稳收口：\n"
-        "1. 停止开启新的功能改动；\n"
-        "2. 完成当前手头这一步的最小收尾并跑完当前改动对应的针对性验证，确保工作区处于可编译、可定位状态；\n"
-        "3. 在项目根目录写入或更新脱敏后的 `HANDOFF.md`（包含：总目标与验收标准、已完成改动清单与涉及模块依赖、已运行针对性测试命令与真实结果、未完成事项与下一步 1~3 条精确可执行指令、关键约束与已排雷结论；严禁出现真实密钥或类真实 Token 格式）；\n"
-        "4. 输出结构化交付报告（若任务未完将 status 设为 `handoff_ready` 并填写 `handoff_file: \"HANDOFF.md\"` 和 `next_steps`）结束本轮。"
+        f"当前会话已接近安全交接边界（{assistant_turns}/{hard_turns} 步{calls_part}，上下文约 {ctx_k}K / {hard_ctx_k}K），请用 2~3 次精准步骤平稳收口（避免撞限，稳落黄金区间）：\n"
+        "1. 停止开启新的功能改动，也不要再展开读取无关文件；\n"
+        "2. 仅完成手头这一步的最小收尾与当前改动对应的快速聚焦验证（跳过全量耗时测试），确保工作区可编译；\n"
+        "3. 在项目根目录写入或更新精简脱敏 `HANDOFF.md`（≤800 字 / ≤120 行，严禁贴大段 diff 或全量日志），固定 6 段：①总目标与验收 ②已完成改动（仅路径+一句话） ③已跑测试与真实结果 ④已排雷/切勿重试方案 ⑤下一步 1~3 条精确指令（第 1 条可直接执行） ⑥勿动文件与约束（零密钥、零敏感词正则）；\n"
+        "4. 输出结构化交付报告（若任务未完将 `status` 设为 `handoff_ready` 并填写 `handoff_file: \"HANDOFF.md\"` 和 `next_steps`）结束本轮。"
     )
 
 
@@ -1307,15 +1324,15 @@ def build_golden_turn2_handoff_prompt(
     if will_handoff:
         if var_idx == 0:
             return (
-                f"当前会话已接近交接窗口{obj_note}，请快速收口并定稿交接单：\n"
-                f"1. 执行 `git status --short` 与 `git diff --stat` 核对 {files_hint} 的改动范围与模块状态，确认当前代码可编译并已记录针对性测试结果；\n"
-                "2. 完善项目根目录 `HANDOFF.md`（写清总目标与验收标准、涉及模块与已改文件、已运行测试命令与真实结果、下一步 1~3 条精确指令、已排雷约束，且零密钥/零类真实 Token 字符串）；\n"
-                "3. 输出结构化交付报告结束本段会话，以便下一段新会话无缝承接。"
+                f"当前会话已接近交接窗口{obj_note}，请用 1~2 步快速收口并定稿精简交接单（勿再开新改动或重跑全量测试）：\n"
+                f"1. 执行 `git status --short` 与 `git diff --stat` 核对 {files_hint} 的改动范围，确认代码可编译并记录已有针对性测试结果；\n"
+                "2. 更新根目录脱敏 `HANDOFF.md`（≤800 字 / ≤120 行，严禁贴大段 diff 或全量日志），含：目标与验收、已完成文件（路径+一句话）、已跑测试与真实结果、已排雷/切勿重试方案、下一步 1~3 条精确指令（首条可直接执行）、勿动文件与约束（零密钥/零敏感词正则）；\n"
+                "3. 输出结构化交付报告结束本段会话，便于新会话零浪费承接。"
             )
         return (
-            f"本阶段上下文即将到达交接点{obj_note}，请用简洁步骤完成阶段收尾：\n"
-            f"1. 核对 {files_hint} 的 `git diff --stat` 与当前针对性测试结论，确保工作区处于可编译状态；\n"
-            "2. 更新根目录脱敏 `HANDOFF.md`（包含目标与验收、已改模块清单、实测命令与结果、下一步可执行事项、关键约束）；\n"
+            f"本阶段即将到达交接点{obj_note}，请用 1~2 步完成高效收尾（跳过无关读取与耗时全量回归）：\n"
+            f"1. 核对 {files_hint} 的 `git diff --stat` 与最近一次针对性测试结论，确保工作区可编译；\n"
+            "2. 写入精简脱敏 `HANDOFF.md`（≤800 字 / ≤120 行，禁贴大段日志/diff）：目标与验收、已改文件清单、实测结果、已排雷/切勿重试项、下一步可执行指令（首条直接落地）、勿动边界与约束；\n"
             "3. 输出结构化交付报告并交由下一段会话继续。"
         )
     if var_idx == 0:
@@ -1556,6 +1573,10 @@ def build_handoff_opening_prompt(
     else:
         lines.append("请直接从交接记录中的「未完成事项与下一步第一条指令」开始推进。")
 
+    lines.append(
+        "开局冷启动控制：先读 `HANDOFF.md` 并执行 `git status --short`（按需补 `git diff --stat`），"
+        "不要重读已完成模块全文，直接从第 1 条待办切入；避开交接单里标注的「已排雷/切勿重试」方案和勿动文件。"
+    )
     lines.append(
         f"请只修改任务涉及的必要模块，完成代码改动后立即执行{verify_target}（失败则自主定位根因修复并复跑通过），"
         "最终汇报写明改动模块、验证命令与真实通过结果；测试或文档中勿使用真实密钥或类真实 Token 格式。"
