@@ -288,14 +288,15 @@ def read_or_synthesize_handoff(
             lines.extend(f"- {i}" for i in open_issues[:10])
         else:
             lines.append("- 检查当前分支已有改动，补齐剩余功能与测试并执行完整回归验证。")
+        lines.append("- 新会话开场白：请先阅读项目根目录 HANDOFF.md 与 git status --short，本轮完成上述第 1 项子任务并以对应针对性测试通过为验收标准。")
 
         lines.extend(
             [
                 "",
                 "## 5. 关键约束与已排雷结论",
-                "- 严禁在代码、测试样例、日志或本文件中写入真实密钥或类真实 Token 格式（一律用简短词 `cfg_val` / `local_val` 或拼接）。",
-                "- 严禁执行上下文压缩（`/compact`）或中途切换非目标模型。",
-                "- 接近 78~85 轮或 180K 上下文时请再次收尾更新本文件。",
+                "- 严禁在代码、测试样例、日志或本文件中写入真实密钥、敏感词过滤正则或类真实 Token 格式（一律用简短词 `cfg_val` / `local_val` 或拼接）。",
+                "- 严禁执行上下文压缩（`/compact`）或中途切换非目标模型；结束前确保工具调用均已配对返回且用完整简洁语句收尾。",
+                "- 接近 56~72 轮（80 轮 / 95 次调用上限）、上下文上限 70%（GPT 180K/250K、Gemini 700K/1M）或收到 `X-Pirten-Handoff-Status: warn/rotate_required` 时请再次收尾更新本文件。",
             ]
         )
         clean_text, redactions = sanitize_handoff_text("\n".join(lines) + "\n")

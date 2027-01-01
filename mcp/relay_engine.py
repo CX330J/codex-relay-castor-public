@@ -2153,7 +2153,7 @@ def evaluate_session_state(
                 )
                 if err_class == "http_400_credential_block"
                 else (
-                    f"原会话已达交接/熔断条件（助手 {assistant_turns}/{hard_max_turns} 轮，上下文 {context_tokens // 1000}K/250K"
+                    f"原会话已达交接/熔断条件（助手 {assistant_turns}/{hard_max_turns} 轮，上下文 {context_tokens // 1000}K/{hard_max_ctx // 1000}K"
                     f"{'，触发 ' + err_class if err_class else ''}），已锁定禁止继续 resume；请使用下方参数调用 relay_dispatch 无缝开启新段会话。"
                 )
             ),
