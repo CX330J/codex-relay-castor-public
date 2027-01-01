@@ -68,6 +68,7 @@ SAFE_RESP_HEADER_KEYWORDS = (
     "request-id",
     "gateway",
     "via",
+    "handoff",
 )
 FORBIDDEN_HEADER_KEYWORDS = ("authorization", "api-key", "apikey", "cookie", "token", "secret")
 
@@ -629,9 +630,11 @@ class PassiveTopPProxy:
         # Passively track actual upstream route (from local gateway response headers) and
         # native `/responses/compact` outcomes strictly in local memory (+ local auto-learn cache).
         observed_provider = extract_observed_provider(resp_headers, extracted, req_meta)
+        gw_handoff_raw = str((resp_headers or {}).get("x-pirten-handoff-status") or "").strip().lower()
+        gw_handoff_status = gw_handoff_raw if gw_handoff_raw in ("warn", "rotate_required") else None
         is_compact_path = safe_path.rstrip("/").endswith("/responses/compact")
         learned_to_persist: Optional[Tuple[str, bool, int]] = None
-        if task_id and (observed_provider or is_compact_path):
+        if task_id and (observed_provider or is_compact_path or gw_handoff_status):
             with self._lock:
                 cinfo = self._task_compaction.setdefault(
                     task_id,
@@ -640,11 +643,16 @@ class PassiveTopPProxy:
                         "capability": "unknown",  # unknown | supported | unsupported
                         "compaction_count": 0,
                         "last_compact_status": None,
+                        "handoff_status": None,
                         "last_updated_at": None,
                     },
                 )
                 if observed_provider:
                     cinfo["provider"] = observed_provider
+                if gw_handoff_status:
+                    # Never downgrade rotate_required back to warn within the same task
+                    if gw_handoff_status == "rotate_required" or cinfo.get("handoff_status") != "rotate_required":
+                        cinfo["handoff_status"] = gw_handoff_status
                 if is_compact_path:
                     cinfo["last_compact_status"] = int(status)
                     effective_prov = cinfo.get("provider") or observed_provider
@@ -827,6 +835,7 @@ class PassiveTopPProxy:
             "capability": str(info.get("capability") or "unknown"),
             "compaction_count": int(info.get("compaction_count") or 0),
             "last_compact_status": info.get("last_compact_status"),
+            "handoff_status": info.get("handoff_status"),
             "last_updated_at": info.get("last_updated_at"),
         }
 

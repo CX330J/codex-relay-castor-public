@@ -27,9 +27,10 @@ Antigravity / MCP 客户端
    - 启动 OpenCode 子进程时，通过 `OPENCODE_CONFIG_CONTENT` 进程级注入：
      - `compaction: {"auto": false, "prune": false}`；
      - 隔离外部无关 MCP，减少无关工具 Schema 对上下文窗口的占用。
-4. **双底线与 `HANDOFF.md` 交接闭环**：
-   - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整）。
-   - 到达软提醒/硬停水位或 56~72 轮（80 轮 / 95 次调用上限）时，通过 `HANDOFF.md` 交接并原地复用同一 Worktree 开启新会话接续。
+4. **双底线、`X-Pirten-Handoff-Status` 预警头与 `HANDOFF.md` 交接闭环**：
+   - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整，分档近 50 条去重窗口无短会话豁免，S 档需 ≥95% 且体现复杂多文件工程闭环）。
+   - 到达软提醒/硬停水位、56~72 轮（80 轮 / 95 次调用上限，黄金加分区间 58–75 轮）或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
+   - Gemini 通道仅支持 OpenCode（共享 8 并发，繁忙优先续聊、S/A 优先，安全复核期间暂停 Gemini 调用）。
 5. **Gemini 专属上下文精控提示词（非 Gemini 模型零影响）**：
    - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈的精控指令：
      - 先检索定位行号，再按 100~200 行局部读取，禁止单轮并行展开多份大文件；

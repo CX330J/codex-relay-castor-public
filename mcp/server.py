@@ -1423,6 +1423,7 @@ def _execute_closed_loop(
                     return None
 
                 cstate = top_p_proxy.get_task_compaction_state(task_id) if top_p_proxy is not None else {}
+                gw_handoff_status = str(cstate.get("handoff_status") or "").strip().lower()
                 cp = resolve_compaction_policy(
                     settings=settings,
                     model_name=meta.get("effective_model"),
@@ -1433,26 +1434,30 @@ def _execute_closed_loop(
                 )
 
                 if (
-                    seg_assistant_turns >= int(cp["hard_interrupt_turns"])
+                    gw_handoff_status == "rotate_required"
+                    or seg_assistant_turns >= int(cp["hard_interrupt_turns"])
                     or seg_context_tokens >= int(cp["hard_interrupt_context_tokens"])
                 ):
+                    reason_tag = "gateway_rotate_required" if gw_handoff_status == "rotate_required" else "redline_guard"
                     _sync_live_state(
-                        f"⚠ 触发 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 红线，原生 turn/interrupt 优雅软停防爆 400"
+                        f"⚠ 触发 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 红线（{reason_tag}），原生 turn/interrupt 优雅软停防撞顶"
                     )
-                    return {"action": "interrupt", "reason": "redline_guard"}
+                    return {"action": "interrupt", "reason": reason_tag}
 
                 hit_ctx_steer = (not cp["skip_context_handoff"]) and (seg_context_tokens >= int(cp["steer_context_tokens"]))
                 if not steered_this_segment and (
-                    seg_assistant_turns >= int(cp["steer_handoff_turns"])
+                    gw_handoff_status == "warn"
+                    or seg_assistant_turns >= int(cp["steer_handoff_turns"])
                     or hit_ctx_steer
                 ):
                     steered_this_segment = True
+                    steer_reason = "gateway_handoff_warn" if gw_handoff_status == "warn" else "56_turn_or_180k_handoff"
                     _sync_live_state(
-                        f"🔄 命中 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 交接点，原生 turn/steer 实时注入交接指令"
+                        f"🔄 命中 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 交接点（{steer_reason}），原生 turn/steer 实时注入交接指令"
                     )
                     return {
                         "action": "steer",
-                        "reason": "56_turn_or_180k_handoff",
+                        "reason": steer_reason,
                         "text": build_native_steer_instruction(
                             assistant_turns=seg_assistant_turns,
                             context_input_tokens=seg_context_tokens,
