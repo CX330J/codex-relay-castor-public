@@ -31,11 +31,11 @@ Antigravity / MCP 客户端
    - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整，分档近 50 条去重窗口无短会话豁免，S 档需 ≥95% 且体现复杂多文件工程闭环）。
    - 到达软提醒/硬停水位、56~72 轮（80 轮 / 95 次调用上限，黄金加分区间 58–75 轮）或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
    - Gemini 通道仅支持 OpenCode（共享 8 并发，繁忙优先续聊、S/A 优先，安全复核期间暂停 Gemini 调用）。
-5. **Gemini 专属上下文精控提示词（非 Gemini 模型零影响）**：
-   - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈的精控指令：
-     - 先检索定位行号，再按 100~200 行局部读取，禁止单轮并行展开多份大文件；
-     - 按项目技术栈裁剪构建/测试/日志回显；
-     - 采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏。
+5. **Gemini 专属 1M 大上下文与高深度思考提示词（非 Gemini 模型零影响）**：
+   - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈准则：
+     - 依托 1M 上下文一次并行批量读全相关源码、调用方、类型定义与既有测试，避免碎片化按行试探浪费轮数；
+     - 深度推演跨文件契约、边界/并发异常与回归风险后再成块联动落改；
+     - 按项目技术栈裁剪构建/测试/日志回显，保持高信噪比。
 6. **质量监测开关**：
    - Gemini / Neon 模型在 `telemetry.py` 中默认配置为 `detector: "disabled"`、`enforce: false`。
 

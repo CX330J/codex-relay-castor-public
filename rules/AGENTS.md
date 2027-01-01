@@ -47,11 +47,11 @@
 - **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、56~72 轮（80 轮 / 95 次调用上限）与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
 - **Codex CLI 渠道规则（通配符配置，默认参数可动态调整）**：
   - 不可压缩类通道（`relay_strict`）：默认 250K 上下文、**禁用自动压缩**（180K 提醒 / 225K 硬停交接），可通过 `settings.json`、`relay_settings` 或环境变量动态修改。
-  - 可压缩兼容类通道（`relay_compat`）：默认 272K 上下文、允许 Codex 原生压缩（235K 自动压缩 / 258K 红线，100 轮内可不新开会话）。
+  - 可压缩兼容类通道（`relay_compat`）：默认 272K 上下文、允许 Codex 原生压缩（235K 自动压缩 / 258K 红线，80 轮 / 95 次调用上限内可不新开会话）。
   - 会话粘性路由（如 `auto/*`）：开启严格会话粘性，严禁跨通道切换；未知新增通道默认按本地被动响应自适应并在压缩报错时自动归类为不可压缩（绝不覆盖既定策略）。
 - **OpenCode CLI（`*gemini*` / `*neon*` 通用规则）**：
   - **固定使用原生 Gemini 模型协议**：派发时传 `backend="opencode"` 与 `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），走 `@ai-sdk/google` 原生协议（`http://<gateway-host>:<gateway-port>/v1beta/models`）；严禁切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考档位全程锁定为 `high`（`variant="high"`，可通过 `OPENCODE_LOCKED_VARIANT` 调整），**严禁动态降档、改档或关闭思考**；标题与轻量辅助请求固定走 `<aux-small-model>`。
   - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限已提升至 **1M**（`700K` 提醒 / `850K` 硬停，GPT 维持 `250K`）；到达 700K/850K（可动态配置）或 56~72 轮时通过 `HANDOFF.md` 无缝开新会话接续。
-  - **Gemini 专属上下文精控与 20 轮小步推进内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的上下文精控约束（先检索行号再按 100~200 行局部读取、禁止单轮并行读多份大文件、按项目技术栈裁剪编译/测试/日志回显、采用「定位一小块 → 修改 → 跑聚焦单测 → 继续下一处」小步节奏），避免过早触及上限（默认 250K，可动态调整）。
+  - **Gemini 专属 1M 大上下文与高深度思考内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的 1M 协同准则（依托 1M 充裕上下文并行批量读全相关源码、调用方、类型定义与既有测试，避免碎片化按行零星试探浪费轮数；深度推演跨文件契约与边界后再成块联动落改；保留编译/测试/日志去噪以维持高信噪比），匹配 `56~72` 轮交接与 `80 轮 / 95 次调用` 上限（非 Gemini 模型零影响）。
   - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，56~72 轮（80 轮 / 95 次调用上限）与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。
