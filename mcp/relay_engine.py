@@ -3,7 +3,7 @@
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Native rollout-*.jsonl cross-check reader (user_turns, assistant_turns, context_input_tokens)
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 56~72 turn (80 cap / 95 calls) & 180K~250K native steer + closed-loop handoff decision state machine
+- 70~92 turn (100 cap / 100 calls) & 180K~250K native steer + closed-loop handoff decision state machine
 """
 
 from __future__ import annotations
@@ -473,7 +473,7 @@ def classify_error(error_text: str) -> Optional[str]:
         or ("400" in low and ("context" in low or "token" in low or "compact" in low or "compress" in low))
     ):
         return "http_400_context_overflow"
-    if ("80" in low or "95" in low or "100" in low) and ("turn" in low or "call" in low or "limit" in low or "上限" in low or "轮" in low or "次" in low):
+    if ("100" in low or "80" in low or "95" in low) and ("turn" in low or "call" in low or "limit" in low or "上限" in low or "轮" in low or "次" in low):
         return "max_turns_100"
     return "generic_error"
 
@@ -611,11 +611,11 @@ def resolve_compaction_policy(
     `/responses/compact` outcomes (`observed_capability`: supported | unsupported | unknown).
     """
     th = settings.get("thresholds") if isinstance(settings.get("thresholds"), dict) else {}
-    base_hard_turns = int(th.get("hard_max_turns", 80))
-    base_steer_turns = int(th.get("steer_handoff_turns", 56))
-    base_interrupt_turns = int(th.get("hard_interrupt_turns", 72))
-    base_hard_calls = int(th.get("hard_max_calls", 95))
-    base_steer_calls = int(th.get("steer_handoff_calls", 67))
+    base_hard_turns = int(th.get("hard_max_turns", 100))
+    base_steer_turns = int(th.get("steer_handoff_turns", 70))
+    base_interrupt_turns = int(th.get("hard_interrupt_turns", 92))
+    base_hard_calls = int(th.get("hard_max_calls", 100))
+    base_steer_calls = int(th.get("steer_handoff_calls", 70))
     base_hard_ctx = int(th.get("hard_max_context_tokens", 250000))
     base_steer_ctx = int(th.get("steer_context_tokens", 180000))
     base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 225000))
@@ -996,7 +996,7 @@ def build_relay_developer_instructions(
     backend: Optional[str] = None,
 ) -> str:
     """Build task-adaptive built-in engineering instructions without static repeated boilerplate."""
-    steer_turns = thresholds.get("steer_handoff_turns", 56)
+    steer_turns = thresholds.get("steer_handoff_turns", 70)
     steer_ctx_k = thresholds.get("steer_context_tokens", 180000) // 1000
     hard_max_ctx_k = thresholds.get("hard_max_context_tokens", 250000) // 1000
     min_user_turns = thresholds.get("min_user_turns", 2)
@@ -1163,9 +1163,9 @@ def build_native_steer_instruction(
     tool_calls: int = 0,
 ) -> str:
     ctx_k = context_input_tokens // 1000
-    hard_turns = int(thresholds.get("hard_max_turns", 80))
-    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 72))
-    hard_calls = int(thresholds.get("hard_max_calls", 95))
+    hard_turns = int(thresholds.get("hard_max_turns", 100))
+    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 92))
+    hard_calls = int(thresholds.get("hard_max_calls", 100))
     hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 250000)) // 1000
     calls_part = f"，累计工具调用 {tool_calls}/{hard_calls}" if tool_calls > 0 else f"，调用上限 {hard_calls} 次"
     is_urgent = (
@@ -1721,12 +1721,12 @@ def evaluate_session_state(
     user_turns = int(metrics.get("user_turns") or 0)
     assistant_turns = int(metrics.get("assistant_turns") or 0)
     context_tokens = int(metrics.get("context_input_tokens") or 0)
-    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 80))
+    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 100))
     hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 250000))
-    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 56))
-    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 72))
-    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 95))
-    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 67))
+    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 70))
+    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 92))
+    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 100))
+    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 70))
     steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 180000))
     hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 225000))
     skip_ctx_handoff = bool(cp.get("skip_context_handoff", False))

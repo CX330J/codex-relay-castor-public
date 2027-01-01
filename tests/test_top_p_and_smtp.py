@@ -551,8 +551,8 @@ class TopPAndSMTPTests(unittest.TestCase):
         settings = telemetry.normalize_settings(None)
         deg_cfg = settings["degradation"]
         self.assertEqual(deg_cfg["on_degraded_action"], "reject_and_restart")
-        self.assertEqual(deg_cfg["pause_min_turns"], 22)
-        self.assertEqual(deg_cfg["pause_max_turns"], 30)
+        self.assertEqual(deg_cfg["pause_min_turns"], 40)
+        self.assertEqual(deg_cfg["pause_max_turns"], 50)
         self.assertTrue(deg_cfg["auto_restart_immediately"])
         self.assertEqual(deg_cfg["max_review_rounds"], 8)
 

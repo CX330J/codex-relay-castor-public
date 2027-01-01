@@ -104,11 +104,11 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "thresholds": {
         "min_user_turns": 2,
         "min_assistant_turns": 21,
-        "steer_handoff_turns": 56,
-        "hard_interrupt_turns": 72,
-        "hard_max_turns": 80,
-        "steer_handoff_calls": 67,
-        "hard_max_calls": 95,
+        "steer_handoff_turns": 70,
+        "hard_interrupt_turns": 92,
+        "hard_max_turns": 100,
+        "steer_handoff_calls": 70,
+        "hard_max_calls": 100,
         "steer_context_tokens": 180000,
         "hard_interrupt_context_tokens": 225000,
         "hard_max_context_tokens": 250000,
@@ -117,9 +117,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "degradation": {
         "enabled": True,  # 被动旁路监听 top_p (0.98 vs 1.0) 与思考深度交叉监测
         "top_p_threshold": 0.999,  # 低于此值视为疑似降智（如 0.98）
-        "pause_min_turns": 22,  # 命中降智后原对话运行至 22~30 轮结束
-        "pause_max_turns": 30,  # 命中降智后达到此助手轮数强制 turn/interrupt 结束
-        "auto_restart_immediately": True,  # 检测到降智瞬间立即并发重派同提示词新任务（不等原对话跑到 22~30 轮）
+        "pause_min_turns": 40,  # 命中降智后原对话运行至 40~50 轮结束
+        "pause_max_turns": 50,  # 命中降智后达到此助手轮数强制 turn/interrupt 结束
+        "auto_restart_immediately": True,  # 检测到降智瞬间立即并发重派同提示词新任务（不等原对话跑到 40~50 轮）
         "restart_cooldown_sec": 8,  # 连续多次降智重开时的错峰冷却基准秒数（首次 0s 秒开，第 2 次起按 8s*round 错峰避开降智节点）
         "require_min_user_turns_before_pause": True,  # 仅 pause_and_review 模式生效
         "quarantine_do_not_merge": True,  # 降智会话禁止合入主线
@@ -470,13 +470,13 @@ def normalize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         deg["top_p_threshold"] = 0.999
     try:
-        deg["pause_min_turns"] = max(1, min(90, int(deg.get("pause_min_turns", 22))))
+        deg["pause_min_turns"] = max(1, min(90, int(deg.get("pause_min_turns", 40))))
     except (TypeError, ValueError):
-        deg["pause_min_turns"] = 22
+        deg["pause_min_turns"] = 40
     try:
-        deg["pause_max_turns"] = max(deg["pause_min_turns"], min(95, int(deg.get("pause_max_turns", 30))))
+        deg["pause_max_turns"] = max(deg["pause_min_turns"], min(95, int(deg.get("pause_max_turns", 50))))
     except (TypeError, ValueError):
-        deg["pause_max_turns"] = max(deg["pause_min_turns"], 30)
+        deg["pause_max_turns"] = max(deg["pause_min_turns"], 50)
     try:
         deg["shallow_reasoning_avg_threshold"] = max(0, int(deg.get("shallow_reasoning_avg_threshold", 80)))
     except (TypeError, ValueError):

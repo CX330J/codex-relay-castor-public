@@ -82,7 +82,7 @@ class TestRelayGuards(unittest.TestCase):
                 objective="完成模块改造",
                 report={"summary": "完成前半部分", "files_changed": ["a.py"], "tests_summary": "2 passed", "next_steps": ["补边界测试"]},
                 git_summary={"diff_stat": "a.py | 10 +++", "status_short": "M a.py"},
-                reason="到达 80 轮",
+                reason="到达 100 轮",
             )
             self.assertTrue(ho["synthesized"])
             self.assertTrue((wd / "HANDOFF.md").is_file())

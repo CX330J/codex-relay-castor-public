@@ -37,7 +37,7 @@
 | `provider_compaction_profiles.gemini.hard_interrupt_context_tokens` | `210000` (210K) | `RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS` | OpenCode / Gemini 硬停水位 |
 | `thresholds.min_user_turns` | `2` | `RELAY_MIN_USER_TURNS` | 最少用户交互轮数 |
 | `thresholds.min_assistant_turns` | `21` | `RELAY_MIN_ASSISTANT_TURNS` | 最少助手迭代轮数 |
-| `thresholds.steer_handoff_turns` | `80` | `RELAY_STEER_HANDOFF_TURNS` | 软提醒交接轮数 |
+| `thresholds.steer_handoff_turns` | `70` | `RELAY_STEER_HANDOFF_TURNS` | 软提醒交接轮数 |
 | `thresholds.hard_interrupt_turns` | `92` | `RELAY_HARD_INTERRUPT_TURNS` | 硬停交接轮数 |
 | `thresholds.hard_max_turns` | `100` | `RELAY_HARD_MAX_TURNS` | 单段最大轮数上限 |
 | `compaction_mode` | `adaptive` | `RELAY_COMPACTION_MODE` | `adaptive` / `force_off` / `force_on` |

@@ -181,7 +181,7 @@ class SandboxAndAutoCleanupTests(unittest.TestCase):
                 self.assertTrue(payload["degradation"]["degraded"])
                 self.assertTrue(payload["degradation"]["quarantined"])
                 a_turns = payload["relay_state"]["metrics"]["assistant_turns"]
-                # Must stop inside 21~30 turn window rather than running all the way to 80!
+                # Must stop inside 21~30 turn window rather than running all the way to 100!
                 self.assertGreaterEqual(a_turns, 21)
                 self.assertLessEqual(a_turns, 31)
                 self.assertEqual(payload["agy_continuation"]["recommended_action"], "degraded_quarantine_review")

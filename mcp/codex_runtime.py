@@ -6,7 +6,7 @@ Uses `codex app-server --listen stdio://` to natively:
 - Start multi-turn executions (`turn/start`)
 - Receive real-time event pushes (`thread/tokenUsage/updated`, `item/started`, `item/completed`,
   `turn/started`, `turn/completed`) with zero polling / zero sleep
-- Inject real-time mid-turn steering instructions (`turn/steer`) at 56~72 turns (80 cap / 95 calls) / 180K context
+- Inject real-time mid-turn steering instructions (`turn/steer`) at 70~92 turns (100 cap / 100 calls) / 180K context
   or on-demand via `relay_steer`
 - Soft-interrupt runaway turns (`turn/interrupt`) before hitting 100 turns / 250K HTTP 400
 """
@@ -536,12 +536,13 @@ class CodexAppServerClient:
         cancel_event: Optional[threading.Event] = None,
         active_turn_holder: Optional[Dict[str, Optional[str]]] = None,
         moderation_stall_timeout_sec: float = 0.0,
+        interrupt_tool_grace_sec: float = 25.0,
     ) -> TurnResult:
         """Start one turn and drive its event stream reactively with zero polling.
 
         `on_token_usage(token_usage_dict, turn_id)` may return an action dict:
           - {"action": "steer", "text": "...", "reason": "..."} -> immediately calls `turn/steer`
-          - {"action": "interrupt", "reason": "..."} -> immediately calls `turn/interrupt`
+          - {"action": "interrupt", "reason": "..."} -> calls `turn/interrupt` after draining in-flight tools
         """
         started_mono = time.monotonic()
         params: Dict[str, Any] = {
@@ -577,22 +578,55 @@ class CodexAppServerClient:
             ev_stream = events_path.open("ab")
 
         interrupt_sent = False
+        pending_interrupt: Optional[str] = None
+        pending_interrupt_reason = ""
+        pending_interrupt_deadline = 0.0
         last_event_mono = time.monotonic()
         last_event_method = ""
         active_tool_items: set[str] = set()
+
+        def _dispatch_interrupt(kind: str, reason: str) -> None:
+            nonlocal interrupt_sent, pending_interrupt
+            pending_interrupt = None
+            if interrupt_sent:
+                return
+            interrupt_sent = True
+            if kind == "cancelled":
+                result.status = "cancelled"
+            else:
+                result.interrupted_by_guard = True
+                result.interrupt_reason = reason or "redline_guard"
+            if turn_id:
+                try:
+                    self.turn_interrupt(thread_id=thread_id, turn_id=turn_id)
+                except Exception:
+                    pass
+
+        def _request_interrupt(kind: str, reason: str) -> None:
+            nonlocal pending_interrupt, pending_interrupt_reason, pending_interrupt_deadline
+            if interrupt_sent or pending_interrupt is not None:
+                return
+            if active_tool_items and interrupt_tool_grace_sec > 0:
+                pending_interrupt = kind
+                pending_interrupt_reason = reason
+                pending_interrupt_deadline = time.monotonic() + float(interrupt_tool_grace_sec)
+                return
+            _dispatch_interrupt(kind, reason)
+
+        def _flush_pending_interrupt() -> None:
+            if pending_interrupt is not None and not interrupt_sent:
+                if not active_tool_items or time.monotonic() >= pending_interrupt_deadline:
+                    _dispatch_interrupt(pending_interrupt, pending_interrupt_reason)
+
         try:
             while True:
-                if cancel_event is not None and cancel_event.is_set() and not interrupt_sent:
-                    interrupt_sent = True
-                    result.status = "cancelled"
-                    if turn_id:
-                        try:
-                            self.turn_interrupt(thread_id=thread_id, turn_id=turn_id)
-                        except Exception:
-                            pass
+                if cancel_event is not None and cancel_event.is_set():
+                    _request_interrupt("cancelled", "cancelled")
+                _flush_pending_interrupt()
                 try:
                     note = self._notifications.get(timeout=0.5)
                 except queue.Empty:
+                    _flush_pending_interrupt()
                     if self._closed.is_set():
                         if result.status != "cancelled":
                             result.status = "failed"
@@ -675,7 +709,7 @@ class CodexAppServerClient:
                     if isinstance(usage_payload.get("modelContextWindow"), int):
                         result.model_context_window = usage_payload["modelContextWindow"]
 
-                    if on_token_usage is not None and turn_id and not interrupt_sent:
+                    if on_token_usage is not None and turn_id and not interrupt_sent and pending_interrupt is None:
                         action = on_token_usage(
                             {
                                 "last": last_u,
@@ -699,13 +733,7 @@ class CodexAppServerClient:
                                 except Exception:
                                     pass
                             elif kind == "interrupt":
-                                interrupt_sent = True
-                                result.interrupted_by_guard = True
-                                result.interrupt_reason = str(action.get("reason") or "redline_guard")
-                                try:
-                                    self.turn_interrupt(thread_id=thread_id, turn_id=turn_id)
-                                except Exception:
-                                    pass
+                                _request_interrupt("guard", str(action.get("reason") or "redline_guard"))
 
                 elif method == "item/started":
                     item = nparams.get("item") if isinstance(nparams.get("item"), dict) else {}
@@ -721,6 +749,7 @@ class CodexAppServerClient:
                     item_id = item.get("id")
                     if item_id:
                         active_tool_items.discard(str(item_id))
+                        _flush_pending_interrupt()
                     if itype in ("commandExecution", "command_execution", "mcpToolCall", "mcp_tool_call", "fileChange", "file_change"):
                         result.tool_calls_completed += 1
                         if itype in ("commandExecution", "command_execution"):
@@ -746,8 +775,8 @@ class CodexAppServerClient:
                         result.error_message = str(t_err["message"])
                     elif isinstance(t_err, str) and t_err:
                         result.error_message = t_err
-                    if result.status == "cancelled":
-                        pass
+                    if result.status == "cancelled" or pending_interrupt == "cancelled":
+                        result.status = "cancelled"
                     elif result.interrupted_by_guard:
                         result.status = "interrupted"
                     elif t_status in ("failed", "error"):
