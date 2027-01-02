@@ -48,7 +48,9 @@ SECRET_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("jwt_like", re.compile(r"\beyJ[A-Za-z0-9_\-]{6,}\.eyJ[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}\b")),
     (
         "authorization_bearer",
-        re.compile(r"(?i)\bAuthorization\s*[:=]\s*['\"]?(?:(?:Bearer|Basic|Token|Digest)\s+)?([A-Za-z0-9._\-+/=]{6,})['\"]?"),
+        re.compile(
+            r"(?i)\b(?:Proxy-)?Authorization\\?['\"]?\s*[:=,]\s*\\?['\"]?(?:(?:Bearer|Basic|Token|Digest)\s+)?([A-Za-z0-9._\-+/=]{4,})\\?['\"]?"
+        ),
     ),
     (
         "token_field_value",

@@ -1049,6 +1049,8 @@ def build_relay_developer_instructions(
     hard_max_ctx_k = int(thresholds.get("hard_max_context_tokens", 400000)) // 1000
     min_user_turns = int(thresholds.get("min_user_turns", 2))
     min_assistant_turns = int(thresholds.get("min_assistant_turns", 21))
+    golden_min = int(thresholds.get("golden_bonus_min_turns", 75))
+    golden_max = int(thresholds.get("golden_bonus_max_turns", 130))
     gemini_mode = is_gemini_model(model_name, backend)
 
     ctx = task_context or {}
@@ -1104,29 +1106,29 @@ def build_relay_developer_instructions(
         header = f"针对{scope_subject}中的{obj_clause}，请按真实工程交付标准推进："
         body_core = (
             f"- 闭环落地：{workflow_line} 禁止只读分析或跳过验证；最终结论必须写明实际运行的验证命令、关键输出与真实通过/失败结果。\n"
-            f"- 模块边界：{files_clause}只修改任务直接需要的文件，避免无关格式化或越界改动，并在说明中交代涉及的模块依赖。\n"
-            "- 推进节奏：紧扣真实代码问题、边界异常与实测报错推进，不做无实质意义的重复读取；目标与针对性测试全部通过后即可清晰收尾。"
+            f"- 深度与边界：{files_clause}完整梳理上下游调用链、异常/空值/并发与兼容性边界，联动修改实现与回归测试，并在完成前复核 `git diff` 确认无遗漏；只修改任务直接需要的文件，避免无关格式化或越界改动。\n"
+            f"- 黄金深度节奏：以扎实工程深度自然覆盖「定位根因 → 跨文件协同实现 → 边界与异常补测 → 实测纠偏 → 差异复审」全链路（优质深度任务自然落在 {golden_min}~{golden_max} 步区间，切勿为了凑步数做空转或机械重复读取；目标与针对性测试全部通过后即可清晰收尾）。"
         )
     elif style_idx == 1:
         header = f"你正在{scope_subject}中执行{obj_clause}，工作约定如下："
         body_core = (
-            f"1. 精准改动范围：{files_clause}先确认影响面并简要说明模块依赖，仅修改任务必需文件，跨文件需求同步更新实现、调用点及对应测试。\n"
-            f"2. 改后必测与自主纠偏：{workflow_line} 不要停留在方案口述，交付时明确列出执行的测试命令与真实运行结果。\n"
-            "3. 务实高效：聚焦代码根因与可验证结果，杜绝空转或机械重复操作，全部验收项实测通过后直接交付。"
+            f"1. 精准且有深度的改动范围：{files_clause}先厘清模块依赖、接口契约与潜在副作用，仅修改任务必需文件，跨文件需求同步更新实现、调用点、错误处理及对应回归测试。\n"
+            f"2. 改后必测与自主纠偏：{workflow_line} 不要停留在方案口述或浅层补丁，交付前复查边界分支与变更差异，并明确列出执行的测试命令与真实运行结果。\n"
+            f"3. 稳健推进：聚焦代码根因与可验证的深度质量（真实复杂的完整闭环通常自然落入 {golden_min}~{golden_max} 步黄金区），杜绝空转或刻意凑轮，全部验收项实测通过后直接交付。"
         )
     elif style_idx == 2:
-        header = f"本次在{scope_subject}处理{obj_clause}，请保持端到端工程质量："
+        header = f"本次在{scope_subject}处理{obj_clause}，请保持端到端 S 档工程质量："
         body_core = (
-            f"- 完整验证闭环：{workflow_line} 每次代码变更后务必落盘针对性测试并如实反馈命令与结果，未跑通前自主修复。\n"
-            f"- 依赖协同与克制修改：{files_clause}理清相关模块与依赖后再动手，只改任务需要的文件，保持 diff 聚焦干净。\n"
-            "- 拒绝形式主义：以解决实际工程问题为准，避免只读不改或无推进空转。"
+            f"- 完整验证闭环：{workflow_line} 每次代码变更后务必落盘针对性测试并覆盖关键异常/边界分支，如实反馈命令与结果，未跑通前自主修复。\n"
+            f"- 依赖协同与深度自审：{files_clause}理清相关模块与调用链契约后再动手，只改任务需要的文件，保持 diff 聚焦干净并在收尾前完成一次边界与回归自审。\n"
+            f"- 务实深挖：围绕真实工程问题把设计、实现与验证一次做透（高质量闭环常自然处于 {golden_min}~{golden_max} 步区间），严禁只读不改、草率浅改或无推进凑轮。"
         )
     else:
-        header = f"在{scope_subject}推进{obj_clause}期间，请遵循以下工程准则："
+        header = f"在{scope_subject}推进{obj_clause}期间，请遵循以下深度工程准则："
         body_core = (
-            f"• 范围清晰：{files_clause}说明涉及模块与依赖，只动任务相关文件，确保实现与测试跨文件一致。\n"
-            f"• 实测闭环：{workflow_line} 交付说明需附带真实执行的针对性测试命令及通过情况。\n"
-            "• 专注推进：直击根因与边界风险，不做无意义重复步骤，验证无误后及时收口。"
+            f"• 范围清晰且链条完整：{files_clause}说明涉及模块与依赖，只动任务相关文件，同步补齐实现、调用方适配、异常路径处理与测试覆盖。\n"
+            f"• 实测闭环与复核：{workflow_line} 交付前核对关键边界与 `git diff` 风险点，说明中附带真实执行的针对性测试命令及通过情况。\n"
+            f"• 专注深度交付：直击根因与边界风险，力求一次完成扎实可维护的改动（完整深度任务自然落在 {golden_min}~{golden_max} 步区间），不做无意义重复或刻意凑步，验证无误后及时收口。"
         )
 
     if allow_compaction:

@@ -51,6 +51,15 @@ class TestRelayGuards(unittest.TestCase):
         self.assertIn("demo_sample_cfg", custom_sanitized)
         self.assertEqual(scan_secret_risks(custom_sanitized), [])
 
+        # Proxy-Authorization and tuple/call syntax ("authorization", "Bearer ...")
+        proxy_hdr = "Proxy-" + "Auth" + "orization: " + "Ba" + "sic dXNlcjpwYXNz"
+        tuple_hdr = '("' + "auth" + 'orization", "' + "Bea" + 'rer z9y8x7w6")'
+        extra_hits = scan_secret_risks(proxy_hdr + "\n" + tuple_hdr)
+        self.assertGreaterEqual(len(extra_hits), 2)
+        extra_clean, extra_cnt = sanitize_handoff_text(proxy_hdr + "\n" + tuple_hdr)
+        self.assertGreaterEqual(extra_cnt, 2)
+        self.assertEqual(scan_secret_risks(extra_clean), [])
+
     def test_duplicate_dispatch_detection(self) -> None:
         spec = "为订单结算服务重构并发锁机制，补充单元测试并修复超时重试边界问题"
         with tempfile.TemporaryDirectory() as td:
