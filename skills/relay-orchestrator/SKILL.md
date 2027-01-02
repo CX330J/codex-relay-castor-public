@@ -55,7 +55,7 @@ description: >-
    - 验收通过后，合并分支；若开启了 `git push` 校验开关，先完成 `git push`，再调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积工作树与过程日志（保留轻量 `meta.json` 和汇总遥测）。
 
 ## 4. OpenCode CLI 与 Codex CLI 统一调用规范
-- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、云端规则自动拉取与热重载（<!-- cloud-rules:skill-unified-limits -->默认 GPT 按 80% 安全冗余交接 80/80/200K，92% 红线 92/92/230K，100/100/250K 硬上限<!-- /cloud-rules:skill-unified-limits -->）`HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
+- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、云端规则自动拉取与热重载（<!-- cloud-rules:skill-unified-limits -->默认 GPT 按 80% 安全冗余交接 80/80/200K，92% 红线 92/92/230K，130/140/250K 硬上限<!-- /cloud-rules:skill-unified-limits -->）`HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
 - **Codex 供应商策略（通配符配置）**：当前所有供应商默认统一禁用原生上下文压缩（`compaction_mode: "force_off"`，统一按 80%/92% 动态水位走 `HANDOFF.md` 交接）；<!-- cloud-rules:skill-provider-limits-public -->`relay_strict` 类通道 250K（200K 80% 预警 / 230K 92% 红线）；`relay_compat` 类通道 272K（217K/250K 交接）<!-- /cloud-rules:skill-provider-limits-public -->；`auto/*` 会话粘性路由严格 `stays=strict`。
 - **OpenCode（`*gemini*` / `*neon*`）通用方式**：
   - 统一使用 `backend="opencode"` + `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），经原生 Gemini 协议（`@ai-sdk/google`）转发，禁止切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
