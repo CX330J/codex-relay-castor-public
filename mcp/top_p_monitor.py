@@ -1308,6 +1308,31 @@ _PROXY_REGISTRY: Dict[Tuple[str, str], PassiveTopPProxy] = (
 )
 
 
+def _rebind_existing_proxies() -> int:
+    """Rebind live PassiveTopPProxy singletons in shared registry to the current reloaded class.
+
+    Hot-reloading `top_p_monitor` replaces the class object while keeping singleton proxy
+    instances alive inside `_relay_shared_state.PROXY_REGISTRY`. Rebinding `__class__` lets
+    new AND already-running tasks pick up `record_observation` fixes immediately without
+    dropping sockets or changing loopback ports.
+    """
+    rebound = 0
+    with _PROXY_REGISTRY_LOCK:
+        for proxy in list(_PROXY_REGISTRY.values()):
+            if (
+                proxy is not None
+                and type(proxy) is not PassiveTopPProxy
+                and type(proxy).__name__ == "PassiveTopPProxy"
+                and getattr(proxy, "listen_port", 0) > 0
+            ):
+                try:
+                    proxy.__class__ = PassiveTopPProxy
+                    rebound += 1
+                except TypeError:
+                    pass
+    return rebound
+
+
 def get_or_start_proxy(upstream_base_url: str, state_root: Path) -> Optional[PassiveTopPProxy]:
     """Lazily start or reuse one local passive Top-P sniffer proxy per (upstream_base_url, state_root)."""
     clean_url = (upstream_base_url or "").strip().rstrip("/")
@@ -1322,11 +1347,19 @@ def get_or_start_proxy(upstream_base_url: str, state_root: Path) -> Optional[Pas
     with _PROXY_REGISTRY_LOCK:
         existing = _PROXY_REGISTRY.get(key)
         if existing is not None and existing.listen_port > 0:
+            if type(existing) is not PassiveTopPProxy and type(existing).__name__ == "PassiveTopPProxy":
+                try:
+                    existing.__class__ = PassiveTopPProxy
+                except TypeError:
+                    pass
             return existing
         proxy = PassiveTopPProxy(clean_url, state_root)
         proxy.start()
         _PROXY_REGISTRY[key] = proxy
         return proxy
+
+
+_rebind_existing_proxies()
 
 
 def shutdown_all_proxies() -> None:
