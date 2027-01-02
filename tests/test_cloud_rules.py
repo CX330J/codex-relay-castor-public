@@ -470,6 +470,62 @@ def test_production_log_bugfixes_classification_proxy_calls_rotation_and_node_sh
     assert cstate_reset["api_calls"] == 0
     assert cstate_reset["handoff_status"] is None
 
+    # WebSocket lifecycle events must count ONLY response.created (1 per API turn),
+    # and handshake / local_aux_blocked / compact must NOT inflate api_calls.
+    ws_tid = "t-ws-api-calls"
+    proxy.record_observation(
+        task_id=ws_tid,
+        path="/v1/responses",
+        status=101,
+        dur_s=0.05,
+        transport="responses_websocket_handshake",
+        req_meta={},
+        resp_headers={"X-Relay-Provider": "relay_strict"},
+        extracted={},
+    )
+    proxy.record_observation(
+        task_id=ws_tid,
+        path="/v1/responses",
+        status=400,
+        dur_s=0.01,
+        transport="local_aux_blocked",
+        req_meta={},
+        resp_headers={},
+        extracted={"blocked_locally": True},
+    )
+    for ev_type in ("response.created", "response.in_progress", "response.completed"):
+        proxy.record_observation(
+            task_id=ws_tid,
+            path="/v1/responses",
+            status=101,
+            dur_s=0.2,
+            transport="responses_websocket",
+            req_meta={},
+            resp_headers={},
+            extracted={"top_p": 1.0, "event_type": ev_type, "id": "resp_ws_001"},
+        )
+    proxy.record_observation(
+        task_id=ws_tid,
+        path="/v1/responses",
+        status=200,
+        dur_s=0.2,
+        transport="http_sse",
+        req_meta={},
+        resp_headers={},
+        extracted={"top_p": 1.0, "id": "resp_http_002"},
+    )
+    proxy.record_observation(
+        task_id=ws_tid,
+        path="/v1/responses/compact",
+        status=400,
+        dur_s=0.1,
+        transport="http_sse",
+        req_meta={},
+        resp_headers={},
+        extracted={},
+    )
+    assert proxy.get_task_compaction_state(ws_tid)["api_calls"] == 2
+
     # 6) Gemini developer instructions expand all placeholders (no literal `{target_turns}`)
     for idx in range(12):
         instr = relay_engine.build_relay_developer_instructions(

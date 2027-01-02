@@ -645,11 +645,18 @@ class PassiveTopPProxy:
         clean_p = safe_path.rstrip("/").lower()
         is_compact_path = clean_p.endswith("/responses/compact")
         ev_type_obs = str(extracted.get("event_type") or "")
+        transport_low = str(transport or "").strip().lower()
+        is_ws_transport = transport_low in ("ws", "responses_websocket")
+        is_non_call_transport = transport_low in ("responses_websocket_handshake", "local_aux_blocked")
         is_counted_api_call = (
             (not is_compact_path)
+            and (not is_non_call_transport)
             and (
-                (transport == "ws" and ev_type_obs == "response.created")
-                or (transport != "ws" and (clean_p.endswith("/responses") or clean_p.endswith("/chat/completions")))
+                (is_ws_transport and ev_type_obs == "response.created")
+                or (
+                    (not is_ws_transport)
+                    and (clean_p.endswith("/responses") or clean_p.endswith("/chat/completions"))
+                )
             )
         )
         learned_to_persist: Optional[Tuple[str, bool, int]] = None
