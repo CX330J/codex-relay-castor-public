@@ -453,6 +453,35 @@ def test_production_log_bugfixes_classification_proxy_calls_rotation_and_node_sh
     cstate = proxy.get_task_compaction_state("t-api-calls")
     assert cstate["api_calls"] == 4
     assert (tmp_path / "top_p_telemetry.jsonl.1").is_file()
+    # Segment rollover resets api_calls and handoff_status while preserving learned provider capability
+    proxy.record_observation(
+        task_id="t-api-calls",
+        path="/v1/responses",
+        status=200,
+        dur_s=0.1,
+        transport="http",
+        req_meta={},
+        resp_headers={"X-Pirten-Handoff-Status": "rotate_required", "X-Relay-Provider": "relay_strict"},
+        extracted={"top_p": 1.0, "id": "resp_0" + "9" * 49},
+    )
+    assert proxy.get_task_compaction_state("t-api-calls")["handoff_status"] == "rotate_required"
+    proxy.reset_task_segment_counters("t-api-calls")
+    cstate_reset = proxy.get_task_compaction_state("t-api-calls")
+    assert cstate_reset["api_calls"] == 0
+    assert cstate_reset["handoff_status"] is None
+
+    # 6) Gemini developer instructions expand all placeholders (no literal `{target_turns}`)
+    for idx in range(12):
+        instr = relay_engine.build_relay_developer_instructions(
+            telemetry.normalize_settings({})["thresholds"],
+            task_context={"task_id": f"gem-seed-{idx}", "repo_name": "demo", "objective": f"obj-{idx}"},
+            allow_compaction=False,
+            model_name="gateway-gemini/custom-gemini/gemini-4-neon-high",
+            backend="opencode",
+        )
+        assert "{target_turns}" not in instr
+        assert "{steer_turns}" not in instr
+        assert "{target_users}" not in instr
 
     # 5) ensure_node_concurrency_shim is idempotent on second call (no redundant Windows write!)
     env: Dict[str, str] = {"PATH": ""}

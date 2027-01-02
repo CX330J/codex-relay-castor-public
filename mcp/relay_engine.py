@@ -1015,7 +1015,7 @@ def is_gemini_model(model_name: Optional[str] = None, backend: Optional[str] = N
 
 
 def _gemini_trim_output_hint(stack_label: str, test_hint: str) -> str:
-    """Return a stack-adapted command output trimming tip for Gemini's 250K context budget."""
+    """Return a stack-adapted command output trimming tip for Gemini's 1M context budget."""
     low = f"{stack_label} {test_hint}".lower()
     if "python" in low or "pytest" in low:
         return "pytest 定向用例优先加 `-q --tb=short` 或仅截取报错摘要与尾部关键行"
@@ -1187,7 +1187,7 @@ def build_relay_developer_instructions(
             gemini_budget_block = (
                 f"高思考深度与大上下文协同规范（{scope_subject} · {hard_max_ctx_k}K 上限）：\n"
                 "• 完整上下文建模：善用大窗口一次性并行加载目标模块全文、依赖接口与对应测试，减少无效探路调用，把有限轮数集中到核心分析与实现。\n"
-                "• 端到端深度推理：遵循「读全链路 → 深度推演方案与边界 → 成块联动改动 → 定向验证闭环」节奏，在 {target_turns}~{steer_turns} 轮与 {target_users} 轮交互内做出扎实可靠的工程结论。\n"
+                f"• 端到端深度推理：遵循「读全链路 → 深度推演方案与边界 → 成块联动改动 → 定向验证闭环」节奏，在 {target_turns}~{steer_turns} 轮与 {target_users} 轮交互内做出扎实可靠的工程结论。\n"
                 f"• 去噪裁剪回显：{trim_hint}，剔除冗余构建刷屏以保持模型注意力集中。\n"
                 f"• 禁压缩与交接红线：关闭 `/compact` 且全程不换模型、不降思考深度；达到 {steer_turns} 步或接近 {steer_ctx_k}K / {hard_max_ctx_k}K 时再生成精简脱敏 `HANDOFF.md` 交接下一段。"
             )

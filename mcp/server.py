@@ -1789,6 +1789,8 @@ def _execute_closed_loop(
                 min_turn_followups_done = 0
                 partial_followups_done = 0
                 golden_turn2_done = False
+                if top_p_proxy is not None:
+                    top_p_proxy.reset_task_segment_counters(task_id)
                 _sync_live_state(
                     f"🛟 检测到 Guardian 审核卡死，已自动重建干净会话接续（第 {guardian_stall_retries_done}/{guardian_max_retries} 次 · 第 {chain_segment} 段，复用同一工作树）…"
                 )
@@ -1912,6 +1914,8 @@ def _execute_closed_loop(
                 min_turn_followups_done = 0
                 partial_followups_done = 0
                 golden_turn2_done = False
+                if top_p_proxy is not None:
+                    top_p_proxy.reset_task_segment_counters(task_id)
                 _sync_live_state(
                     f"🌐 瞬态网关自愈完成，已切换至第 {chain_segment} 段全新会话继续执行…"
                 )
@@ -2352,6 +2356,8 @@ def _execute_closed_loop(
                 min_turn_followups_done = 0
                 partial_followups_done = 0
                 golden_turn2_done = False
+                if top_p_proxy is not None:
+                    top_p_proxy.reset_task_segment_counters(task_id)
                 prompt_to_send = build_handoff_opening_prompt(
                     handoff_rel,
                     chain_segment=chain_segment,
@@ -2388,13 +2394,22 @@ def _execute_closed_loop(
         final_status = "completed"
     combined_error = "; ".join(e for e in error_messages if e)
 
+    final_proxy_calls = (
+        int(top_p_proxy.get_task_compaction_state(task_id).get("api_calls") or 0)
+        if top_p_proxy is not None
+        else 0
+    )
     final_metrics = {
         "user_turns": seg_user_turns if "seg_user_turns" in locals() else 0,
         "assistant_turns": seg_assistant_turns if "seg_assistant_turns" in locals() else 0,
         "context_input_tokens": seg_context_tokens if "seg_context_tokens" in locals() else 0,
         "model_context_window": seg_model_ctx_win if "seg_model_ctx_win" in locals() else None,
         "cache_hit_ratio": seg_cache_ratio if "seg_cache_ratio" in locals() else None,
-        "tool_calls": seg_tool_calls if "seg_tool_calls" in locals() else 0,
+        "tool_calls": max(
+            seg_tool_calls if "seg_tool_calls" in locals() else 0,
+            final_proxy_calls,
+            seg_assistant_turns if "seg_assistant_turns" in locals() else 0,
+        ),
         "missing_tool_outputs": max(
             0,
             (seg_tool_calls if "seg_tool_calls" in locals() else 0)

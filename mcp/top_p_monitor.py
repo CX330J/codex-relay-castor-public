@@ -639,7 +639,8 @@ class PassiveTopPProxy:
         # real upstream API call count (HTTP /responses + WS response.created), and
         # native `/responses/compact` outcomes strictly in local memory (+ local auto-learn cache).
         observed_provider = extract_observed_provider(resp_headers, extracted, req_meta)
-        gw_handoff_raw = str((resp_headers or {}).get("x-pirten-handoff-status") or "").strip().lower()
+        lower_resp_headers = {str(k).strip().lower(): v for k, v in (resp_headers or {}).items()}
+        gw_handoff_raw = str(lower_resp_headers.get("x-pirten-handoff-status") or "").strip().lower()
         gw_handoff_status = gw_handoff_raw if gw_handoff_raw in ("warn", "rotate_required") else None
         clean_p = safe_path.rstrip("/").lower()
         is_compact_path = clean_p.endswith("/responses/compact")
@@ -860,6 +861,17 @@ class PassiveTopPProxy:
             "api_calls": int(info.get("api_calls") or 0),
             "last_updated_at": info.get("last_updated_at"),
         }
+
+    def reset_task_segment_counters(self, task_id: Optional[str]) -> None:
+        """Reset per-segment upstream call count & gateway handoff header when rolling over to Segment 2+."""
+        if not task_id:
+            return
+        with self._lock:
+            info = self._task_compaction.get(str(task_id))
+            if isinstance(info, dict):
+                info["api_calls"] = 0
+                info["handoff_status"] = None
+                info["last_updated_at"] = _local_ts()
 
     def register_task_model(self, task_id: Optional[str], primary_model: Optional[str]) -> None:
         if not task_id or not primary_model:
