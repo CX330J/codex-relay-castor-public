@@ -86,13 +86,13 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
 def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> None:
     settings = _base_settings()
 
-    # Before first response header on a mixed pool: stays adaptive with 346K auto-compact
+    # Before first response header on a mixed pool: stays adaptive with 235K auto-compact
     unk = relay_engine.resolve_compaction_policy(
         settings=settings,
         model_name="group/auto-gpt-6-3-astra",
     )
     assert unk["supports_compaction"] is None
-    assert unk["auto_compact_token_limit"] == 346000
+    assert unk["auto_compact_token_limit"] == 235000
     assert unk["skip_context_handoff"] is True
 
     # Local X-Gateway-Via identifies relay_strict -> immediately enforces 320K/368K handoff
