@@ -74,16 +74,16 @@ Write-Host ""
 
 # Default values (match current steady-state limits; dynamically adjustable later)
 $cliMode = "both"
-$contextWindow = 250000
-$steerCtx = 180000
-$hardIntCtx = 225000
+$contextWindow = 400000
+$steerCtx = 320000
+$hardIntCtx = 360000
 $ocSteerCtx = 170000
 $ocHardIntCtx = 210000
 $minUserTurns = 2
 $minAssistantTurns = 21
-$steerTurns = 80
-$hardIntTurns = 92
-$hardMaxTurns = 100
+$steerTurns = 104
+$hardIntTurns = 120
+$hardMaxTurns = 130
 $compactionMode = "adaptive"
 $requirePush = $true
 $customRequirements = ""
@@ -95,7 +95,7 @@ if (-not $NonInteractive) {
     if ($cliModeRaw.ToLowerInvariant() -in @("codex", "opencode", "both")) { $cliMode = $cliModeRaw.ToLowerInvariant() }
 
     $StateDir = Prompt-WithDefault "2) 状态、工作树与日志目录" $StateDir
-    $contextWindow = Prompt-IntWithDefault "3) 默认上下文窗口上限（tokens，如 250000 即 250K）" $contextWindow 16000
+    $contextWindow = Prompt-IntWithDefault "3) 默认上下文窗口上限（tokens，如 400000 即 400K）" $contextWindow 16000
     $steerCtx = Prompt-IntWithDefault "4) Codex 软提醒交接水位（tokens）" $steerCtx 8000
     $hardIntCtx = Prompt-IntWithDefault "5) Codex 硬停交接水位（tokens）" $hardIntCtx 8000
 

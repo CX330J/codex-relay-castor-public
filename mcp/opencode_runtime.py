@@ -134,7 +134,7 @@ class OpenCodeAppServerClient:
         # (never mutates user's opencode.json):
         # 1) Disable external MCPs so incompatible MCP schemas don't trigger Gemini 400 or bloat tokens.
         # 2) Disable OpenCode's internal tool-less auto-compaction for non-compacting providers (e.g. *gemini*/*neon*)
-        #    so the relay 180K/225K HANDOFF.md closed loop takes over cleanly.
+        #    so the relay 320K/360K HANDOFF.md closed loop takes over cleanly.
         if not command_override and "OPENCODE_CONFIG_CONTENT" not in self.env:
             override_obj: Dict[str, Any] = {}
             if disable_auto_compact:

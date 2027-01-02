@@ -36,9 +36,9 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert p_pol["supports_compaction"] is False
     assert p_pol["auto_compact_token_limit"] == 999999
     assert p_pol["skip_context_handoff"] is False
-    assert p_pol["steer_context_tokens"] == 180000
-    assert p_pol["hard_interrupt_context_tokens"] == 225000
-    assert p_pol["hard_max_turns"] == 100
+    assert p_pol["steer_context_tokens"] == 320000
+    assert p_pol["hard_interrupt_context_tokens"] == 360000
+    assert p_pol["hard_max_turns"] == 130
 
     x_pol = relay_engine.resolve_compaction_policy(
         settings=settings,
@@ -49,8 +49,8 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert x_pol["auto_compact_token_limit"] == 235000
     assert x_pol["skip_context_handoff"] is True
     assert x_pol["hard_interrupt_context_tokens"] == 258000
-    assert x_pol["steer_handoff_turns"] == 70
-    assert x_pol["hard_interrupt_turns"] == 92
+    assert x_pol["steer_handoff_turns"] == 104
+    assert x_pol["hard_interrupt_turns"] == 120
 
     g_pol = relay_engine.resolve_compaction_policy(
         settings=settings,
@@ -59,7 +59,7 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert g_pol["supports_compaction"] is False
     assert g_pol["skip_context_handoff"] is False
     assert g_pol["context_window"] == 1000000
-    assert g_pol["steer_context_tokens"] == 700000
+    assert g_pol["steer_context_tokens"] == 800000
     assert g_pol["hard_interrupt_context_tokens"] == 850000
 
     # Gemini / Neon models must bypass all degradation detectors (no top_p, no shadow_no_top_p)
@@ -77,16 +77,16 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
 def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> None:
     settings = _base_settings()
 
-    # Before first response header on a mixed pool: stays adaptive with 235K auto-compact
+    # Before first response header on a mixed pool: stays adaptive with 346K auto-compact
     unk = relay_engine.resolve_compaction_policy(
         settings=settings,
         model_name="group/auto-gpt-6-3-astra",
     )
     assert unk["supports_compaction"] is None
-    assert unk["auto_compact_token_limit"] == 235000
+    assert unk["auto_compact_token_limit"] == 346000
     assert unk["skip_context_handoff"] is True
 
-    # Local X-Gateway-Via identifies relay_strict -> immediately enforces 180K/225K handoff (before 235K!)
+    # Local X-Gateway-Via identifies relay_strict -> immediately enforces 320K/360K handoff (before 235K!)
     via_relay_strict = relay_engine.resolve_compaction_policy(
         settings=settings,
         model_name="group/auto-gpt-6-3-astra",
@@ -94,8 +94,8 @@ def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> N
     )
     assert via_relay_strict["supports_compaction"] is False
     assert via_relay_strict["skip_context_handoff"] is False
-    assert via_relay_strict["steer_context_tokens"] == 180000
-    assert via_relay_strict["hard_interrupt_context_tokens"] == 225000
+    assert via_relay_strict["steer_context_tokens"] == 320000
+    assert via_relay_strict["hard_interrupt_context_tokens"] == 360000
 
     # Local X-Gateway-Via identifies relay_compat-2 -> keeps 272K / 235K compact / 258K redline
     via_relay_compat = relay_engine.resolve_compaction_policy(
@@ -116,7 +116,7 @@ def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> N
     )
     assert fallback_400["supports_compaction"] is False
     assert fallback_400["skip_context_handoff"] is False
-    assert fallback_400["steer_context_tokens"] == 180000
+    assert fallback_400["steer_context_tokens"] == 320000
 
 
 def test_resolve_compaction_policy_extensible_future_provider_large_context() -> None:
@@ -145,7 +145,7 @@ def test_developer_instructions_allow_compaction_toggle() -> None:
     assert "/compact" not in yes_compact
 
 
-def test_evaluate_session_state_respects_relay_compat_compaction_within_100_turns(tmp_path: Path) -> None:
+def test_evaluate_session_state_respects_relay_compat_compaction_within_130_turns(tmp_path: Path) -> None:
     settings = _base_settings()
     pinfo = {"active": True, "mode": "force_on", "provider_name": "gateway", "base_url": "http://127.0.0.1:3425/v1"}
 
@@ -172,15 +172,15 @@ def test_evaluate_session_state_respects_relay_compat_compaction_within_100_turn
     assert rs_x["compliance"]["approaching_handoff"] is False
     assert rs_x["compaction"]["supports_compaction"] is True
 
-    # RELAY_COMPAT at 82 turns (approaching 100-turn limit): MUST handoff_new_session
+    # RELAY_COMPAT at 110 turns (approaching 130-turn limit): MUST handoff_new_session
     _, cont_x_turns = relay_engine.evaluate_session_state(
         provider_info=pinfo,
         settings=settings,
-        metrics={"user_turns": 2, "assistant_turns": 82, "context_input_tokens": 90000},
+        metrics={"user_turns": 2, "assistant_turns": 110, "context_input_tokens": 90000},
         report={"status": "partial", "next_steps": ["continue"]},
         status="completed",
         error_text="",
-        task_id="t-relay_compat-82",
+        task_id="t-relay_compat-110",
         chain_id="c-1",
         chain_segment=1,
         effective_workdir=tmp_path,
@@ -192,12 +192,12 @@ def test_evaluate_session_state_respects_relay_compat_compaction_within_100_turn
     )
     assert cont_x_turns["recommended_action"] == "handoff_new_session"
 
-    # RELAY_STRICT at 185K tokens and 40 turns: MUST handoff_new_session
+    # RELAY_STRICT at 330K tokens and 40 turns: MUST handoff_new_session
     p_pol = relay_engine.resolve_compaction_policy(settings=settings, observed_provider="relay_strict")
     _, cont_p = relay_engine.evaluate_session_state(
         provider_info=pinfo,
         settings=settings,
-        metrics={"user_turns": 2, "assistant_turns": 40, "context_input_tokens": 185000},
+        metrics={"user_turns": 2, "assistant_turns": 40, "context_input_tokens": 330000},
         report={"status": "partial", "next_steps": ["continue"]},
         status="completed",
         error_text="",
@@ -458,8 +458,8 @@ def test_unknown_provider_compact_error_auto_learns_without_overriding_relay_str
     )
     assert k_pol["supports_compaction"] is False
     assert k_pol["skip_context_handoff"] is False
-    assert k_pol["steer_context_tokens"] == 180000
-    assert k_pol["hard_interrupt_context_tokens"] == 225000
+    assert k_pol["steer_context_tokens"] == 320000
+    assert k_pol["hard_interrupt_context_tokens"] == 360000
     assert k_pol["reason"].startswith("auto_learned:custom_vendor")
 
     # 3. Direct `custom_vendor/gpt-6.3-astra` launch gets 999999 (auto-compact disabled)

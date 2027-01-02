@@ -46,16 +46,16 @@ echo "安装目标：$TARGET_DIR"
 echo ""
 
 CLI_MODE="both"
-CONTEXT_WINDOW=250000
-STEER_CTX=180000
-HARD_INT_CTX=225000
+CONTEXT_WINDOW=400000
+STEER_CTX=320000
+HARD_INT_CTX=360000
 OC_STEER_CTX=170000
 OC_HARD_INT_CTX=210000
 MIN_USER_TURNS=2
 MIN_ASSISTANT_TURNS=21
-STEER_TURNS=80
-HARD_INT_TURNS=92
-HARD_MAX_TURNS=100
+STEER_TURNS=104
+HARD_INT_TURNS=120
+HARD_MAX_TURNS=130
 COMPACTION_MODE="adaptive"
 REQUIRE_PUSH="true"
 CUSTOM_REQUIREMENTS=""
@@ -64,7 +64,7 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
   echo "接下来将询问你的使用需求（直接按回车保留默认值，安装后也可随时通过 relay_settings 动态修改）："
   CLI_MODE="$(prompt_default '1) 主要使用的 CLI（codex / opencode / both）' "$CLI_MODE")"
   STATE_DIR="$(prompt_default '2) 状态、工作树与日志目录' "$STATE_DIR")"
-  CONTEXT_WINDOW="$(prompt_default '3) 默认上下文窗口上限（tokens，如 250000 即 250K）' "$CONTEXT_WINDOW")"
+  CONTEXT_WINDOW="$(prompt_default '3) 默认上下文窗口上限（tokens，如 400000 即 400K）' "$CONTEXT_WINDOW")"
   STEER_CTX="$(prompt_default '4) Codex 软提醒交接水位（tokens）' "$STEER_CTX")"
   HARD_INT_CTX="$(prompt_default '5) Codex 硬停交接水位（tokens）' "$HARD_INT_CTX")"
   if [[ "$CLI_MODE" == "opencode" || "$CLI_MODE" == "both" ]]; then

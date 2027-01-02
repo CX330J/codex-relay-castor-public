@@ -19,7 +19,7 @@
 ## 核心能力
 
 1. **双 CLI 统一编排与隔离工作树**：每个派发任务独立对应 `task_id`、受管 Git Worktree 与异步会话生命周期，支持 `backend="codex"` 与 `backend="opencode"` 统一调用与零轮询自动唤醒。
-2. **动态可调上下文窗口与轮次阈值**：默认沿用常用稳态配置（250K 上下文窗口 / 180K 提醒 / 225K 硬停交接），支持通过安装向导、`settings.json`、`relay_settings` 工具或环境变量随时动态调整。
+2. **动态可调上下文窗口与轮次阈值**：默认沿用常用稳态配置（400K 上下文窗口 / 320K 提醒 / 360K 硬停交接），支持通过安装向导、`settings.json`、`relay_settings` 工具或环境变量随时动态调整。
 3. **长任务平滑交接闭环**：临近轮数或上下文阈值时自动触发收口提示，在工作区写入 `HANDOFF.md` 并在同一工作树无缝开启下一段会话接续。
 4. **推荐工程内置提示词**：按当前仓库技术栈、目标文件与任务类型动态拼装推荐工程规范，强调「定位根因 → 改代码 → 针对性测试 → 自主纠偏」。
 5. **零修改本机配置**：所有运行参数均在进程级临时注入，绝不修改 `~/.codex/config.toml` 或 `~/.gemini/config/config.json`。
@@ -29,17 +29,17 @@
 
 | 参数 | 默认值 | 对应环境变量 | 说明 |
 |---|---|---|---|
-| `thresholds.hard_max_context_tokens` | `250000` (250K) | `RELAY_HARD_MAX_CONTEXT_TOKENS` / `RELAY_CONTEXT_WINDOW` | 默认上下文窗口上限 |
-| `thresholds.steer_context_tokens` | `180000` (180K) | `RELAY_STEER_CONTEXT_TOKENS` | 软提醒与准备交接水位 |
-| `thresholds.hard_interrupt_context_tokens` | `225000` (225K) | `RELAY_HARD_INTERRUPT_CONTEXT_TOKENS` | 硬停交接水位 |
+| `thresholds.hard_max_context_tokens` | `400000` (400K) | `RELAY_HARD_MAX_CONTEXT_TOKENS` / `RELAY_CONTEXT_WINDOW` | 默认上下文窗口上限 |
+| `thresholds.steer_context_tokens` | `320000` (320K) | `RELAY_STEER_CONTEXT_TOKENS` | 软提醒与准备交接水位 |
+| `thresholds.hard_interrupt_context_tokens` | `360000` (360K) | `RELAY_HARD_INTERRUPT_CONTEXT_TOKENS` | 硬停交接水位 |
 | `provider_compaction_profiles.relay_compat.context_window` | `272000` (272K) | `RELAY_COMPAT_CONTEXT_WINDOW` | 支持原生压缩通道的窗口上限 |
 | `provider_compaction_profiles.gemini.steer_context_tokens` | `170000` (170K) | `RELAY_OPENCODE_STEER_CONTEXT_TOKENS` | OpenCode / Gemini 软提醒水位 |
 | `provider_compaction_profiles.gemini.hard_interrupt_context_tokens` | `210000` (210K) | `RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS` | OpenCode / Gemini 硬停水位 |
 | `thresholds.min_user_turns` | `2` | `RELAY_MIN_USER_TURNS` | 最少用户交互轮数 |
 | `thresholds.min_assistant_turns` | `21` | `RELAY_MIN_ASSISTANT_TURNS` | 最少助手迭代轮数 |
-| `thresholds.steer_handoff_turns` | `70` | `RELAY_STEER_HANDOFF_TURNS` | 软提醒交接轮数 |
-| `thresholds.hard_interrupt_turns` | `92` | `RELAY_HARD_INTERRUPT_TURNS` | 硬停交接轮数 |
-| `thresholds.hard_max_turns` | `100` | `RELAY_HARD_MAX_TURNS` | 单段最大轮数上限 |
+| `thresholds.steer_handoff_turns` | `104` | `RELAY_STEER_HANDOFF_TURNS` | 软提醒交接轮数 |
+| `thresholds.hard_interrupt_turns` | `120` | `RELAY_HARD_INTERRUPT_TURNS` | 硬停交接轮数 |
+| `thresholds.hard_max_turns` | `130` | `RELAY_HARD_MAX_TURNS` | 单段最大轮数上限 |
 | `compaction_mode` | `adaptive` | `RELAY_COMPACTION_MODE` | `adaptive` / `force_off` / `force_on` |
 
 > 运行中也可直接调用 `relay_settings(updates={...})` 动态修改上述阈值与开关，无需重装插件。

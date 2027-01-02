@@ -3,7 +3,7 @@
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Native rollout-*.jsonl cross-check reader (user_turns, assistant_turns, context_input_tokens)
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 70~92 turn (100 cap / 100 calls) & 180K~250K native steer + closed-loop handoff decision state machine
+- 104~120 turn (130 cap / 140 calls) & 320K~400K native steer + closed-loop handoff decision state machine
 """
 
 from __future__ import annotations
@@ -611,14 +611,14 @@ def resolve_compaction_policy(
     `/responses/compact` outcomes (`observed_capability`: supported | unsupported | unknown).
     """
     th = settings.get("thresholds") if isinstance(settings.get("thresholds"), dict) else {}
-    base_hard_turns = int(th.get("hard_max_turns", 100))
-    base_steer_turns = int(th.get("steer_handoff_turns", 70))
-    base_interrupt_turns = int(th.get("hard_interrupt_turns", 92))
-    base_hard_calls = int(th.get("hard_max_calls", 100))
-    base_steer_calls = int(th.get("steer_handoff_calls", 70))
-    base_hard_ctx = int(th.get("hard_max_context_tokens", 250000))
-    base_steer_ctx = int(th.get("steer_context_tokens", 180000))
-    base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 225000))
+    base_hard_turns = int(th.get("hard_max_turns", 130))
+    base_steer_turns = int(th.get("steer_handoff_turns", 104))
+    base_interrupt_turns = int(th.get("hard_interrupt_turns", 120))
+    base_hard_calls = int(th.get("hard_max_calls", 140))
+    base_steer_calls = int(th.get("steer_handoff_calls", 112))
+    base_hard_ctx = int(th.get("hard_max_context_tokens", 400000))
+    base_steer_ctx = int(th.get("steer_context_tokens", 320000))
+    base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 360000))
 
     disable_flag = bool(settings.get("disable_codex_auto_compact", True))
     mode = str(settings.get("compaction_mode") or ("adaptive" if disable_flag else "force_on")).strip().lower()
@@ -718,7 +718,7 @@ def resolve_compaction_policy(
         auto_compact_limit = default_compact_limit
 
     # When native compaction is supported (or adaptive pool awaiting first 235K compact / header),
-    # skip premature 180K context handoff so the same session can compact natively within 100 turns.
+    # skip premature 320K context handoff so the same session can compact natively within 130 turns.
     skip_context_handoff = (supports_compaction is True) or (mode == "adaptive" and supports_compaction is None)
 
     if isinstance(profile.get("steer_context_tokens"), int) and profile["steer_context_tokens"] > 0:
@@ -996,9 +996,9 @@ def build_relay_developer_instructions(
     backend: Optional[str] = None,
 ) -> str:
     """Build task-adaptive built-in engineering instructions without static repeated boilerplate."""
-    steer_turns = thresholds.get("steer_handoff_turns", 70)
-    steer_ctx_k = thresholds.get("steer_context_tokens", 180000) // 1000
-    hard_max_ctx_k = thresholds.get("hard_max_context_tokens", 250000) // 1000
+    steer_turns = thresholds.get("steer_handoff_turns", 104)
+    steer_ctx_k = thresholds.get("steer_context_tokens", 320000) // 1000
+    hard_max_ctx_k = thresholds.get("hard_max_context_tokens", 400000) // 1000
     min_user_turns = thresholds.get("min_user_turns", 2)
     min_assistant_turns = thresholds.get("min_assistant_turns", 21)
     gemini_mode = is_gemini_model(model_name, backend)
@@ -1125,7 +1125,7 @@ def build_relay_developer_instructions(
                 "1. 充分释放全局视野：依托充裕上下文一次并行批量读取任务相关的完整源码、调用方、类型定义与既有测试，避免碎片化按 100~200 行零星试探浪费轮数与调用次数。\n"
                 "2. 深度推演后再成块落改：每次动手前先把跨文件契约、状态流转、边界/空值/并发异常与回归风险想透，再按「完整读懂相关链路 → 深度推理 → 成块联动修改 → 跑聚焦验证」推进，确保在受限轮次内产出高质量深度改动。\n"
                 f"3. 保持高信噪比输出：{trim_hint}，不是怕爆窗口，而是避免冗长无用日志稀释注意力与无谓推高成本。\n"
-                f"4. 优先续聊与交接时机：保持关闭 `/compact` 且全程锁定高思考强度不变，不轻开新会话；仅在逼近交接轮数（{steer_turns} 步）或输入上下文接近 70%（约 {steer_ctx_k}K / {hard_max_ctx_k}K）时，再写入精简脱敏 `HANDOFF.md` 平滑交接。"
+                f"4. 优先续聊与交接时机：保持关闭 `/compact` 且全程锁定高思考强度不变，不轻开新会话；仅在逼近交接轮数（{steer_turns} 步）或输入上下文接近 80%（约 {steer_ctx_k}K / {hard_max_ctx_k}K）时，再写入精简脱敏 `HANDOFF.md` 平滑交接。"
             )
         elif gem_idx == 1:
             gemini_budget_block = (
@@ -1163,10 +1163,10 @@ def build_native_steer_instruction(
     tool_calls: int = 0,
 ) -> str:
     ctx_k = context_input_tokens // 1000
-    hard_turns = int(thresholds.get("hard_max_turns", 100))
-    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 92))
-    hard_calls = int(thresholds.get("hard_max_calls", 100))
-    hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 250000)) // 1000
+    hard_turns = int(thresholds.get("hard_max_turns", 130))
+    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 120))
+    hard_calls = int(thresholds.get("hard_max_calls", 140))
+    hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 400000)) // 1000
     calls_part = f"，累计工具调用 {tool_calls}/{hard_calls}" if tool_calls > 0 else f"，调用上限 {hard_calls} 次"
     is_urgent = (
         assistant_turns >= max(hard_int_turns - 4, hard_turns - 12)
@@ -1181,7 +1181,7 @@ def build_native_steer_instruction(
             "3. 用简洁完整句子输出结构化交付报告（未完将 `status` 设为 `handoff_ready`，填 `handoff_file: \"HANDOFF.md\"` 和 `next_steps`）后立即结束，防回复中途截断。"
         )
     return (
-        f"当前会话已接近安全交接边界（{assistant_turns}/{hard_turns} 步{calls_part}，上下文约 {ctx_k}K / {hard_ctx_k}K），请用 2~3 次精准步骤平稳收口（避免撞限，稳落 58~75 黄金区间）：\n"
+        f"当前会话已接近安全交接边界（{assistant_turns}/{hard_turns} 步{calls_part}，上下文约 {ctx_k}K / {hard_ctx_k}K），请用 2~3 次精准步骤平稳收口（避免撞限，稳落 75~130 黄金区间）：\n"
         "1. 确保已发起的工具调用均有配对结果返回；停止开启新的功能改动，也不要再展开读取无关文件；\n"
         "2. 仅完成手头这一步的最小收尾与当前改动对应的快速聚焦验证（跳过全量耗时测试），确保工作区可编译；\n"
         "3. 在项目根目录写入或更新精简脱敏 `HANDOFF.md`（≤800 字 / ≤120 行，严禁贴大段 diff 或全量日志），固定 6 段：①总目标与验收 ②已完成改动（仅路径+一句话） ③已跑测试与真实结果 ④已排雷/切勿重试方案 ⑤下一步 1~3 条精确指令（并附一句可复制开场白，写明具体子任务与可验证验收结果） ⑥勿动文件与约束（零密钥、零敏感词正则）；\n"
@@ -1721,14 +1721,14 @@ def evaluate_session_state(
     user_turns = int(metrics.get("user_turns") or 0)
     assistant_turns = int(metrics.get("assistant_turns") or 0)
     context_tokens = int(metrics.get("context_input_tokens") or 0)
-    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 100))
-    hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 250000))
-    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 70))
-    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 92))
-    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 100))
-    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 70))
-    steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 180000))
-    hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 225000))
+    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 130))
+    hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 400000))
+    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 104))
+    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 120))
+    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 140))
+    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 112))
+    steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 320000))
+    hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 360000))
     skip_ctx_handoff = bool(cp.get("skip_context_handoff", False))
     min_user = int(th.get("min_user_turns", 2))
     min_assistant = int(th.get("min_assistant_turns", 21))
@@ -2167,7 +2167,7 @@ def evaluate_session_state(
             "recommended_action": "resume_same_session",
             "reason": (
                 f"当前已达 {assistant_turns} 轮交接窗口，但 user_turns={user_turns}(<{min_user})；"
-                "请趁剩余轮数余量调用一次简短 relay_resume 完成终审并定稿 HANDOFF.md，稳落 58~75 轮黄金区后再换新会话。"
+                "请趁剩余轮数余量调用一次简短 relay_resume 完成终审并定稿 HANDOFF.md，稳落 75~130 轮黄金区后再换新会话。"
             ),
             "next_tool": "relay_resume",
             "next_call_params": {
@@ -2202,7 +2202,7 @@ def evaluate_session_state(
         "recommended_action": "ready_for_accept",
         "reason": (
             f"任务已完成且严格达标（用户 {user_turns} 轮 ≥ {min_user}，助手 {assistant_turns} 轮 ≥ {min_assistant}，"
-            f"上下文 {context_tokens // 1000}K/250K）。请独立验收 diff/测试，验收后调用 relay_cleanup_worktree 清理工作树与大日志。"
+            f"上下文 {context_tokens // 1000}K/400K）。请独立验收 diff/测试，验收后调用 relay_cleanup_worktree 清理工作树与大日志。"
         ),
         "next_tool": "relay_cleanup_worktree" if worktree_info.get("enabled") else None,
         "next_call_params": (

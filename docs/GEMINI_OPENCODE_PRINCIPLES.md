@@ -22,14 +22,14 @@ Antigravity / MCP 客户端
    - 默认启用 `lock_thinking_variant=True`，所有请求固定携带 `variant="high"`（可通过 `OPENCODE_LOCKED_VARIANT` 调整）。
    - 会话标题等轻量辅助请求通过 `small_model` 路由到轻量模型，避免消耗主模型额度或触发无工具调用限制。
 3. **默认禁止上下文自动压缩（可动态配置）**：
-   - `telemetry.py` 中对 Gemini / Neon 默认设置为 `supports_compaction: false`，`context_window: 1000000`（1M），`steer_context_tokens: 700000`，`hard_interrupt_context_tokens: 850000`。
+   - `telemetry.py` 中对 Gemini / Neon 默认设置为 `supports_compaction: false`，`context_window: 1000000`（1M），`steer_context_tokens: 800000`，`hard_interrupt_context_tokens: 850000`。
    - 可通过 `RELAY_OPENCODE_CONTEXT_WINDOW`、`RELAY_OPENCODE_STEER_CONTEXT_TOKENS`、`RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS` 环境变量或 `relay_settings` 动态调整。
    - 启动 OpenCode 子进程时，通过 `OPENCODE_CONFIG_CONTENT` 进程级注入：
      - `compaction: {"auto": false, "prune": false}`；
      - 隔离外部无关 MCP，减少无关工具 Schema 对上下文窗口的占用。
 4. **双底线、`X-Pirten-Handoff-Status` 预警头与 `HANDOFF.md` 交接闭环**：
    - OpenCode / Gemini 与 Codex 共享同一套编排约束：默认 **用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮**（均可动态调整，分档近 50 条去重窗口无短会话豁免，S 档需 ≥95% 且体现复杂多文件工程闭环）。
-   - 到达软提醒/硬停水位、70~92 轮（100 轮 / 100 次调用上限，黄金加分区间 58–75 轮）或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
+   - 到达软提醒/硬停水位、104~120 轮（130 轮 / 140 次调用上限，黄金加分区间 75–130 轮）或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
    - Gemini 通道仅支持 OpenCode（共享 8 并发，繁忙优先续聊、S/A 优先，安全复核期间暂停 Gemini 调用）。
 5. **Gemini 专属 1M 大上下文与高深度思考提示词（非 Gemini 模型零影响）**：
    - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈准则：

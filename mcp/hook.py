@@ -76,7 +76,7 @@ def format_wakeup_markdown(task_id: str, meta: Dict[str, Any]) -> str:
         return (
             f"> **[Codex Relay Castor · 自动唤醒]** `{task_id}`（{status} · 第 {seg} 段 · 命中 `{kw}`） | "
             f"`{model}` (`{effort}`) | 用户 **{u}/2** · 助手 **{a}/100** | "
-            f"上下文 **{ctx_k}K/250K ({ctx_pct}%)**{cache_str}{tp_str} | {dur_str} | 下一步：**{action}**"
+            f"上下文 **{ctx_k}K/400K ({ctx_pct}%)**{cache_str}{tp_str} | {dur_str} | 下一步：**{action}**"
         )
 
     return f"> **[Codex Relay Castor · 自动唤醒]** `{task_id}`（{status} · 原生透传） | `{model}` (`{effort}`) | {dur_str}"

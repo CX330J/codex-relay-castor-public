@@ -397,7 +397,7 @@ function renderTasks(tasks) {
   });
 
   if (!tasks.length) {
-    host.innerHTML = '<div class="card empty">暂无任务记录。调用 <code>relay_dispatch</code> 后将在此实时展示轮数、250K 上下文与交接链。</div>';
+    host.innerHTML = '<div class="card empty">暂无任务记录。调用 <code>relay_dispatch</code> 后将在此实时展示轮数、400K 上下文与交接链。</div>';
     return;
   }
   host.innerHTML = tasks.map(t => {
@@ -407,7 +407,7 @@ function renderTasks(tasks) {
     const a = t.assistant_turns || 0;
     const aPct = Math.min(100, a);
     const ctxK = Math.round((t.context_input_tokens || 0) / 1000);
-    const ctxPct = Math.min(100, Math.round(((t.context_input_tokens || 0) / 250000) * 100));
+    const ctxPct = Math.min(100, Math.round(((t.context_input_tokens || 0) / 400000) * 100));
     const cacheStr = typeof t.cache_hit_ratio === 'number' ? `缓存 ${Math.round(t.cache_hit_ratio * 100)}%` : '';
     const act = ACTION_ZH[t.recommended_action] || '';
     const pBadge = t.relay_active
@@ -448,11 +448,11 @@ function renderTasks(tasks) {
         </div>
         <div class="meters">
           <div>
-            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/100（保底 21 · 交接 70~92 · 100 次上限）</span><span>${aPct}%</span></div>
+            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/130（保底 21 · 交接 104~120 · 140 次上限）</span><span>${aPct}%</span></div>
             <div class="bar"><span style="width:${aPct}%;background:${barColor(aPct)}"></span></div>
           </div>
           <div>
-            <div class="meter-head"><span>单次输入上下文 ${ctxK}K / 250K（交接 180K）</span><span>${ctxPct}%</span></div>
+            <div class="meter-head"><span>单次输入上下文 ${ctxK}K / 400K（交接 320K）</span><span>${ctxPct}%</span></div>
             <div class="bar"><span style="width:${ctxPct}%;background:${barColor(ctxPct)}"></span></div>
           </div>
         </div>
@@ -623,7 +623,7 @@ function renderSettings(s) {
           <input id="set-sb-fallback" type="checkbox" ${s.sandbox_fallback_to_guarded_full_access !== false ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
-          <span>临时禁用 Codex 225K 自动压缩（防触发不支持上下文压缩 HTTP 400）</span>
+          <span>临时禁用 Codex 360K 自动压缩（防触发不支持上下文压缩 HTTP 400）</span>
           <input id="set-no-compact" type="checkbox" ${s.disable_codex_auto_compact !== false ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
@@ -631,7 +631,7 @@ function renderSettings(s) {
           <input id="set-min-turns" type="checkbox" ${s.auto_enforce_min_turns ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
-          <span>70~92 轮（100 轮 / 100 次上限） / 180K 上下文原地全自动跨段交接（零 Token 休眠）</span>
+          <span>104~120 轮（130 轮 / 140 次上限） / 320K 上下文原地全自动跨段交接（零 Token 休眠）</span>
           <input id="set-auto-handoff" type="checkbox" ${s.auto_handoff ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
@@ -642,9 +642,9 @@ function renderSettings(s) {
 
       <div class="grid-form" style="margin-top:12px;">
         <div class="field"><label>最小助手轮数（&gt;20）</label><input id="th-min-a" type="number" class="input" value="${th.min_assistant_turns || 21}" /></div>
-        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 70}" /></div>
-        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 92}" /></div>
-        <div class="field"><label>上下文交接预警 (tokens)</label><input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 180000}" /></div>
+        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 104}" /></div>
+        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 120}" /></div>
+        <div class="field"><label>上下文交接预警 (tokens)</label><input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 320000}" /></div>
       </div>
 
       <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
@@ -793,9 +793,9 @@ function collectSettingsForm() {
     live_turn_guard: document.getElementById('set-live-guard').checked,
     thresholds: {
       min_assistant_turns: Number(document.getElementById('th-min-a').value) || 21,
-      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 70,
-      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 92,
-      steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 180000
+      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 104,
+      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 120,
+      steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 320000
     },
     degradation: {
       enabled: document.getElementById('deg-enabled').checked,

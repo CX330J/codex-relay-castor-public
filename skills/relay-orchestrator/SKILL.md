@@ -3,7 +3,7 @@ name: relay-orchestrator
 description: >-
   使用 codex-relay-castor 独立插件向本机 Codex CLI 异步派发与编排工程任务。支持零 Token 休眠唤醒、
   自定义供应商关键词检测（默认 relay / proxy）、两轮用户交互与 >20 轮硬保底、基于原生
-  codex app-server (turn/steer) 的 70~92 轮（100 轮 / 100 次调用上限）与 180K~250K 全自动交接闭环，以及验收后删大留轻清理。
+  codex app-server (turn/steer) 的 104~120 轮（130 轮 / 140 次调用上限）与 320K~400K 全自动交接闭环，以及验收后删大留轻清理。
 ---
 
 # Codex Relay Castor 编排 SOP
@@ -28,7 +28,7 @@ description: >-
    - 未同时满足 `user_turns >= 2` 且 `assistant_turns >= 21`，或存在未完成/测试失败项。
    - 使用 `relay_resume` 沿用同一 `task_id`，发送具体的代码审查意见、边界测试要求或失败日志定位，随后再次进入零 Token 休眠。
 2. **`recommended_action == "handoff_new_session"`**：
-   - 原会话已触发 70~92 轮（100 轮 / 100 次调用上限）或 180K~250K 交接/熔断（`resume_blocked: true`）。
+   - 原会话已触发 104~120 轮（130 轮 / 140 次调用上限）或 320K~400K 交接/熔断（`resume_blocked: true`）。
    - 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（复用原 Worktree 并读取脱敏 `HANDOFF.md`），无需手动搬运历史细节，继续零 Token 休眠。
 3. **`recommended_action == "degraded_quarantine_review"`**：
    - 旁路监测命中上游 `top_p < 0.999`（如 `0.98`）疑似降智，已在 21~30 轮止损暂停并强制隔离（`merge_blocked: true`）。
@@ -39,13 +39,13 @@ description: >-
    - 验收通过后，合并分支；若开启了 `git push` 校验开关，先完成 `git push`，再调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积工作树与过程日志（保留轻量 `meta.json` 和汇总遥测）。
 
 ## 4. OpenCode CLI 与 Codex CLI 统一调用规范
-- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、70~92 轮（100 轮 / 100 次调用上限）与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
-- **Codex 通道策略（可动态配置）**：`relay_strict` 类通道默认 250K 禁用压缩（180K/225K）；`relay_compat` 类通道默认 272K 允许 Codex 原生压缩（235K 自动压缩 / 258K 红线）；所有阈值均可通过 `relay_settings` 或环境变量动态修改。
+- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、104~120 轮（130 轮 / 140 次调用上限）与 320K~360K `HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
+- **Codex 通道策略（可动态配置）**：`relay_strict` 类通道默认 400K 禁用压缩（320K/360K）；`relay_compat` 类通道默认 272K 允许 Codex 原生压缩（235K 自动压缩 / 258K 红线）；所有阈值均可通过 `relay_settings` 或环境变量动态修改。
 - **OpenCode（`*gemini*` / `*neon*`）通用方式**：
   - 统一使用 `backend="opencode"` + `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），经原生 Gemini 协议（`@ai-sdk/google`）直连目标网关，禁止切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考强度全程锁定为 `high`（`variant="high"`，可经 `OPENCODE_LOCKED_VARIANT` 配置），禁止降档或关闭；轻量标题/辅助请求走 `<aux-small-model>`。
-  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限 **1M**（700K/850K，GPT 维持 250K），到阈值或 70~92 轮时由 `HANDOFF.md` 交接闭环接管。
-  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 同样严格执行两轮用户交互 + `>= 21` 助手轮次跑满保底与 70~92 轮（100 轮 / 100 次调用上限）交接闭环；降智检测暂不加入 Gemini / Neon 模型（已配置 `detector: "disabled"`）。
+  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限 **1M**（800K/850K，GPT 维持 400K），到阈值或 104~120 轮时由 `HANDOFF.md` 交接闭环接管。
+  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 同样严格执行两轮用户交互 + `>= 21` 助手轮次跑满保底与 104~120 轮（130 轮 / 140 次调用上限）交接闭环；降智检测暂不加入 Gemini / Neon 模型（已配置 `detector: "disabled"`）。
 
 ## 5. 桌面端与 CLI 通用提示
 - 在 Antigravity 桌面客户端中，可随时调用 `relay_monitor` 打开全面汉化的「Relay 监控面板」查看双进度条、交接链与配置开关。

@@ -49,7 +49,7 @@ def render_once(state_root: Path, limit: int = 12) -> str:
         act = (m.get("agy_continuation") or {}).get("recommended_action") or "-"
         lines.append(
             f"[{m.get('status','?'):9s}] {m.get('task_id','')[:26]:26s} | {mode_tag:14s} | "
-            f"U:{u}/2 A:{a:3d}/100 Ctx:{ctx_k:3d}K/250K | {act}"
+            f"U:{u}/2 A:{a:3d}/130 Ctx:{ctx_k:3d}K/400K | {act}"
         )
         lines.append(f"            动态: {m.get('current_activity') or '—'}")
     lines.append("=" * 78)

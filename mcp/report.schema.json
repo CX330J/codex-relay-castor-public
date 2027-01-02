@@ -5,7 +5,7 @@
     "status": {
       "type": "string",
       "enum": ["completed", "partial", "handoff_ready", "blocked", "failed"],
-      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 78-90 turns or 180K-200K context with HANDOFF.md written."
+      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 104-120 turns or 320K-360K context with HANDOFF.md written."
     },
     "summary": {
       "type": "string",
