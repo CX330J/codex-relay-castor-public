@@ -4,8 +4,14 @@
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["completed", "partial", "handoff_ready", "blocked", "failed"],
-      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 78-90 turns or 180K-200K context with HANDOFF.md written."
+      "enum": [
+        "completed",
+        "partial",
+        "handoff_ready",
+        "blocked",
+        "failed"
+      ],
+      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 104-120 turns, 112-129 calls, or 320K-368K context with HANDOFF.md written."
     },
     "summary": {
       "type": "string",
@@ -13,12 +19,16 @@
     },
     "files_changed": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Created, modified, or deleted file paths relative to the working directory."
     },
     "commands_run": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Key build, lint, or test commands executed with brief outcomes."
     },
     "tests_summary": {
@@ -27,7 +37,9 @@
     },
     "open_issues": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "Remaining tasks, risks, caveats, or blockers."
     },
     "handoff_file": {
@@ -36,7 +48,9 @@
     },
     "next_steps": {
       "type": "array",
-      "items": { "type": "string" },
+      "items": {
+        "type": "string"
+      },
       "description": "1-3 concrete immediate next steps if status is partial or handoff_ready."
     }
   },

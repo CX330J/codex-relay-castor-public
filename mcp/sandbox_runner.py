@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from castor_platform import WINDOWS, build_env
+from castor_platform import WINDOWS, build_env, file_lock, replace_file
 
 # Host secret env vars unrelated to building code or running Codex — stripped in L1 mode.
 STRIPPED_ENV_EXACT = {
@@ -200,18 +200,53 @@ def ensure_node_concurrency_shim(
     shim_dir.mkdir(parents=True, exist_ok=True)
     if WINDOWS:
         shim_file = shim_dir / "node.cmd"
-        content = f'@echo off\r\n"{sys.executable}" -X utf8 "{gate_script}" %*\r\n'
-        if not shim_file.is_file() or shim_file.read_text(encoding="utf-8", errors="replace") != content:
-            shim_file.write_text(content, encoding="utf-8")
+        expected_norm = f'@echo off\n"{sys.executable}" -X utf8 "{gate_script}" %*\n'
+        raw_bytes = expected_norm.replace("\n", "\r\n").encode("utf-8")
     else:
         shim_file = shim_dir / "node"
-        content = f'#!/bin/sh\nexec "{sys.executable}" "{gate_script}" "$@"\n'
-        if not shim_file.is_file() or shim_file.read_text(encoding="utf-8", errors="replace") != content:
-            shim_file.write_text(content, encoding="utf-8")
-            try:
-                os.chmod(shim_file, 0o755)
-            except OSError:
-                pass
+        expected_norm = f'#!/bin/sh\nexec "{sys.executable}" "{gate_script}" "$@"\n'
+        raw_bytes = expected_norm.encode("utf-8")
+
+    needs_write = True
+    if shim_file.is_file():
+        try:
+            existing_norm = shim_file.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+            if existing_norm == expected_norm:
+                needs_write = False
+        except OSError:
+            pass
+
+    if needs_write:
+        try:
+            with file_lock(state_root / ".node_shim.lock"):
+                still_needs = True
+                if shim_file.is_file():
+                    try:
+                        if shim_file.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n") == expected_norm:
+                            still_needs = False
+                    except OSError:
+                        pass
+                if still_needs:
+                    tmp_shim = shim_dir / f".{shim_file.name}.{os.getpid()}.tmp"
+                    tmp_shim.write_bytes(raw_bytes)
+                    if not WINDOWS:
+                        try:
+                            os.chmod(tmp_shim, 0o755)
+                        except OSError:
+                            pass
+                    try:
+                        replace_file(tmp_shim, shim_file)
+                    except PermissionError:
+                        # Another concurrent child is actively executing node.cmd; reuse existing shim safely.
+                        try:
+                            tmp_shim.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        if not shim_file.is_file():
+                            raise
+        except PermissionError:
+            if not shim_file.is_file():
+                raise
 
     env["PATH"] = os.pathsep.join([str(shim_dir), *clean_parts])
     env["RELAY_REAL_NODE"] = real_node

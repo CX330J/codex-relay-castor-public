@@ -45,18 +45,24 @@ echo "源目录  ：$SOURCE_ROOT"
 echo "安装目标：$TARGET_DIR"
 echo ""
 
+# cloud-rules-block:sh-defaults
 CLI_MODE="both"
-CONTEXT_WINDOW=250000
-STEER_CTX=180000
-HARD_INT_CTX=225000
-OC_STEER_CTX=170000
-OC_HARD_INT_CTX=210000
+CONTEXT_WINDOW=400000
+STEER_CTX=320000
+HARD_INT_CTX=368000
+OC_CONTEXT_WINDOW=1000000
+OC_STEER_CTX=800000
+OC_HARD_INT_CTX=850000
 MIN_USER_TURNS=2
 MIN_ASSISTANT_TURNS=21
-STEER_TURNS=80
-HARD_INT_TURNS=92
-HARD_MAX_TURNS=100
-COMPACTION_MODE="adaptive"
+STEER_TURNS=104
+HARD_INT_TURNS=120
+HARD_MAX_TURNS=130
+STEER_CALLS=112
+HARD_INT_CALLS=129
+HARD_MAX_CALLS=140
+COMPACTION_MODE="force_off"
+# /cloud-rules-block:sh-defaults
 REQUIRE_PUSH="true"
 CUSTOM_REQUIREMENTS=""
 
@@ -64,9 +70,9 @@ if [[ "$NON_INTERACTIVE" -eq 0 && -t 0 ]]; then
   echo "接下来将询问你的使用需求（直接按回车保留默认值，安装后也可随时通过 relay_settings 动态修改）："
   CLI_MODE="$(prompt_default '1) 主要使用的 CLI（codex / opencode / both）' "$CLI_MODE")"
   STATE_DIR="$(prompt_default '2) 状态、工作树与日志目录' "$STATE_DIR")"
-  CONTEXT_WINDOW="$(prompt_default '3) 默认上下文窗口上限（tokens，如 250000 即 250K）' "$CONTEXT_WINDOW")"
-  STEER_CTX="$(prompt_default '4) Codex 软提醒交接水位（tokens）' "$STEER_CTX")"
-  HARD_INT_CTX="$(prompt_default '5) Codex 硬停交接水位（tokens）' "$HARD_INT_CTX")"
+  CONTEXT_WINDOW="$(prompt_default '3) 默认上下文窗口上限（tokens，如 400000 即 400K）' "$CONTEXT_WINDOW")"
+  STEER_CTX="$(prompt_default '4) Codex 软提醒交接水位（tokens，80% 安全冗余）' "$STEER_CTX")"
+  HARD_INT_CTX="$(prompt_default '5) Codex 硬停交接水位（tokens，92% 红线）' "$HARD_INT_CTX")"
   if [[ "$CLI_MODE" == "opencode" || "$CLI_MODE" == "both" ]]; then
     OC_STEER_CTX="$(prompt_default '6) OpenCode/Gemini 软提醒水位（tokens）' "$OC_STEER_CTX")"
     OC_HARD_INT_CTX="$(prompt_default '7) OpenCode/Gemini 硬停水位（tokens）' "$OC_HARD_INT_CTX")"
@@ -112,16 +118,18 @@ find "$TARGET_DIR" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || 
 
 "$PYTHON_BIN" - "$SOURCE_ROOT" "$TARGET_DIR" "$STATE_DIR" "$PYTHON_BIN" \
   "$CLI_MODE" "$CONTEXT_WINDOW" "$STEER_CTX" "$HARD_INT_CTX" \
-  "$OC_STEER_CTX" "$OC_HARD_INT_CTX" \
+  "$OC_CONTEXT_WINDOW" "$OC_STEER_CTX" "$OC_HARD_INT_CTX" \
   "$MIN_USER_TURNS" "$MIN_ASSISTANT_TURNS" "$STEER_TURNS" "$HARD_INT_TURNS" "$HARD_MAX_TURNS" \
+  "$STEER_CALLS" "$HARD_INT_CALLS" "$HARD_MAX_CALLS" \
   "$COMPACTION_MODE" "$REQUIRE_PUSH" "$CUSTOM_REQUIREMENTS" <<'PY'
 import json, pathlib, sys
 
 (
     src_root_s, dst_root_s, state_dir_s, py_bin,
     cli_mode, ctx_win, steer_ctx, hard_ctx,
-    oc_steer, oc_hard,
+    oc_ctx_win, oc_steer, oc_hard,
     min_u, min_a, steer_t, hard_t, max_t,
+    steer_c, hard_c, max_c,
     comp_mode, req_push, custom_req,
 ) = sys.argv[1:]
 
@@ -132,7 +140,7 @@ state_dir.mkdir(parents=True, exist_ok=True)
 
 settings = {
     "default_cli_mode": cli_mode if cli_mode in ("codex", "opencode", "both") else "both",
-    "compaction_mode": comp_mode if comp_mode in ("adaptive", "force_off", "force_on") else "adaptive",
+    "compaction_mode": comp_mode if comp_mode in ("adaptive", "force_off", "force_on") else "force_off",
     "require_git_push_before_cleanup": req_push.lower() == "true",
     "custom_requirements": custom_req.strip(),
     "thresholds": {
@@ -141,10 +149,23 @@ settings = {
         "steer_handoff_turns": int(steer_t),
         "hard_interrupt_turns": int(hard_t),
         "hard_max_turns": int(max_t),
+        "steer_handoff_calls": int(steer_c),
+        "hard_interrupt_calls": int(hard_c),
+        "hard_max_calls": int(max_c),
         "steer_context_tokens": int(steer_ctx),
         "hard_interrupt_context_tokens": int(hard_ctx),
         "hard_max_context_tokens": int(ctx_win),
         "max_min_turn_followups": 4,
+    },
+    "cloud_rules": {
+        "enabled": True,
+        "apply_mode": "overlay",
+        "poll_interval_sec": 300,
+        "timeout_sec": 8,
+        "urls": [
+            "https://raw.githubusercontent.com/CX330J/codex-relay-castor-public/main/rules/cloud_rules.json",
+            "https://cdn.jsdelivr.net/gh/CX330J/codex-relay-castor-public@main/rules/cloud_rules.json",
+        ],
     },
     "provider_compaction_profiles": {
         "relay_strict": {
@@ -152,16 +173,22 @@ settings = {
             "context_window": int(ctx_win),
             "steer_context_tokens": int(steer_ctx),
             "hard_interrupt_context_tokens": int(hard_ctx),
+            "steer_handoff_turns": int(steer_t),
+            "hard_interrupt_turns": int(hard_t),
+            "hard_max_turns": int(max_t),
+            "steer_handoff_calls": int(steer_c),
+            "hard_interrupt_calls": int(hard_c),
+            "hard_max_calls": int(max_c),
         },
         "gemini": {
             "supports_compaction": False,
-            "context_window": int(ctx_win),
+            "context_window": int(oc_ctx_win),
             "steer_context_tokens": int(oc_steer),
             "hard_interrupt_context_tokens": int(oc_hard),
         },
         "neon": {
             "supports_compaction": False,
-            "context_window": int(ctx_win),
+            "context_window": int(oc_ctx_win),
             "steer_context_tokens": int(oc_steer),
             "hard_interrupt_context_tokens": int(oc_hard),
         },

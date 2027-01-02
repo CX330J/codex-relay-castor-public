@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from castor_platform import file_lock, read_json_file, replace_file
+import cloud_rules
 
 TOKEN_FIELDS = (
     "input_tokens",
@@ -24,9 +25,6 @@ TOKEN_FIELDS = (
 VERDICTS = ("accepted", "rework", "rejected", "blocked", "handoff", "quarantined")
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "default_cli_mode": "both",  # codex | opencode | both
-    "custom_requirements": "",  # 安装向导或用户补充的自定义需求备注
-    "setup_notes": "",
     "optimization_mode": "force_on",  # force_on (默认：启用插件即强制遵守轮次规则) | auto (按链接关键词) | off
     "provider_keywords": ["relay", "proxy"],
     "enable_websockets": True,  # 临时进程注入 supports_websockets + responses_websockets_v2，绝不改 config.toml
@@ -36,31 +34,39 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "windows_sandbox_mode": "auto_safe",  # auto_safe (自动以 unelevated 规避 ACL Error 5 锁死) | unelevated | inherit
     "sandbox_fallback_to_guarded_full_access": True,  # 若仍遇 helper_sandbox_lock_failed 自动回退受约束 full_access
     "disable_codex_auto_compact": True,  # 兼容旧开关；开启时按 compaction_mode 注入 model_auto_compact_token_limit
-    "compaction_mode": "adaptive",  # adaptive (按供应商/本地响应头/压缩实测自适应) | force_off (强制999999禁用) | force_on (强制放行原生压缩)
-    "codex_auto_compact_token_limit": 235000,  # 自适应模式下 Codex 原生自动压缩阈值（235K > 225K 软停线，同时为 272K 通道留足 37K 余量）
+    "compaction_mode": "force_off",  # force_off (默认：全局临时禁用所有供应商原生压缩，统一走 HANDOFF.md 交接) | adaptive | force_on
+    "codex_auto_compact_token_limit": 235000,  # 仅 adaptive/force_on 模式下生效的原生自动压缩阈值
     "provider_compaction_profiles": {
         "relay_compat": {
-            "supports_compaction": True,
+            "supports_compaction": False,
             "context_window": 272000,
+            "steer_context_tokens": 217600,
+            "hard_interrupt_context_tokens": 250000,
             "auto_compact_token_limit": 235000,
             "compaction_redline_tokens": 258000,
         },
         "relay_strict": {
             "supports_compaction": False,
-            "context_window": 250000,
-            "steer_context_tokens": 180000,
-            "hard_interrupt_context_tokens": 225000,
+            "context_window": 400000,
+            "steer_context_tokens": 320000,
+            "hard_interrupt_context_tokens": 368000,
+            "steer_handoff_turns": 104,
+            "hard_interrupt_turns": 120,
+            "hard_max_turns": 130,
+            "steer_handoff_calls": 112,
+            "hard_interrupt_calls": 129,
+            "hard_max_calls": 140,
         },
         "gemini": {
             "supports_compaction": False,
             "context_window": 1000000,
-            "steer_context_tokens": 700000,
+            "steer_context_tokens": 800000,
             "hard_interrupt_context_tokens": 850000,
         },
         "neon": {
             "supports_compaction": False,
             "context_window": 1000000,
-            "steer_context_tokens": 700000,
+            "steer_context_tokens": 800000,
             "hard_interrupt_context_tokens": 850000,
         },
     },
@@ -104,16 +110,21 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "thresholds": {
         "min_user_turns": 2,
         "min_assistant_turns": 21,
-        "steer_handoff_turns": 70,
-        "hard_interrupt_turns": 92,
-        "hard_max_turns": 100,
-        "steer_handoff_calls": 70,
-        "hard_max_calls": 100,
-        "steer_context_tokens": 180000,
-        "hard_interrupt_context_tokens": 225000,
-        "hard_max_context_tokens": 250000,
+        "steer_handoff_turns": 104,
+        "hard_interrupt_turns": 120,
+        "hard_max_turns": 130,
+        "steer_handoff_calls": 112,
+        "hard_interrupt_calls": 129,
+        "hard_max_calls": 140,
+        "steer_context_tokens": 320000,
+        "hard_interrupt_context_tokens": 368000,
+        "hard_max_context_tokens": 400000,
+        "golden_bonus_min_turns": 75,
+        "golden_bonus_max_turns": 130,
+        "handoff_warn_ratio": 0.8,
         "max_min_turn_followups": 4,
     },
+    "cloud_rules": dict(cloud_rules.DEFAULT_CLOUD_RULES_CONFIG),
     "degradation": {
         "enabled": True,  # 被动旁路监听 top_p (0.98 vs 1.0) 与思考深度交叉监测
         "top_p_threshold": 0.999,  # 低于此值视为疑似降智（如 0.98）
@@ -229,83 +240,8 @@ def _deep_merge_settings(base: Dict[str, Any], override: Dict[str, Any]) -> Dict
     return merged
 
 
-def _apply_env_overrides(data: Dict[str, Any]) -> None:
-    """Allow dynamic overrides of context window / turn limits via environment variables."""
-    env = os.environ
-    th = data["thresholds"]
-    profiles = data.get("provider_compaction_profiles") or {}
-
-    def _read_int(name: str) -> Optional[int]:
-        raw = env.get(name)
-        if raw is None or not str(raw).strip():
-            return None
-        try:
-            return int(str(raw).strip())
-        except ValueError:
-            return None
-
-    ctx_window = _read_int("RELAY_CONTEXT_WINDOW")
-    hard_max_ctx = _read_int("RELAY_HARD_MAX_CONTEXT_TOKENS") or ctx_window
-    steer_ctx = _read_int("RELAY_STEER_CONTEXT_TOKENS")
-    hard_int_ctx = _read_int("RELAY_HARD_INTERRUPT_CONTEXT_TOKENS")
-    if hard_max_ctx is not None and hard_max_ctx > 0:
-        th["hard_max_context_tokens"] = hard_max_ctx
-        strict_prof = profiles.get("relay_strict")
-        if isinstance(strict_prof, dict):
-            strict_prof["context_window"] = hard_max_ctx
-    if steer_ctx is not None and steer_ctx > 0:
-        th["steer_context_tokens"] = steer_ctx
-        strict_prof = profiles.get("relay_strict")
-        if isinstance(strict_prof, dict):
-            strict_prof["steer_context_tokens"] = steer_ctx
-    if hard_int_ctx is not None and hard_int_ctx > 0:
-        th["hard_interrupt_context_tokens"] = hard_int_ctx
-        strict_prof = profiles.get("relay_strict")
-        if isinstance(strict_prof, dict):
-            strict_prof["hard_interrupt_context_tokens"] = hard_int_ctx
-
-    compat_ctx = _read_int("RELAY_COMPAT_CONTEXT_WINDOW")
-    if compat_ctx is not None and compat_ctx > 0 and isinstance(profiles.get("relay_compat"), dict):
-        profiles["relay_compat"]["context_window"] = compat_ctx
-
-    oc_ctx = _read_int("RELAY_OPENCODE_CONTEXT_WINDOW")
-    oc_steer = _read_int("RELAY_OPENCODE_STEER_CONTEXT_TOKENS")
-    oc_hard = _read_int("RELAY_OPENCODE_HARD_INTERRUPT_CONTEXT_TOKENS")
-    for pname in ("gemini", "neon"):
-        prof = profiles.get(pname)
-        if not isinstance(prof, dict):
-            continue
-        if oc_ctx is not None and oc_ctx > 0:
-            prof["context_window"] = oc_ctx
-        if oc_steer is not None and oc_steer > 0:
-            prof["steer_context_tokens"] = oc_steer
-        if oc_hard is not None and oc_hard > 0:
-            prof["hard_interrupt_context_tokens"] = oc_hard
-
-    for env_key, th_key in (
-        ("RELAY_MIN_USER_TURNS", "min_user_turns"),
-        ("RELAY_MIN_ASSISTANT_TURNS", "min_assistant_turns"),
-        ("RELAY_STEER_HANDOFF_TURNS", "steer_handoff_turns"),
-        ("RELAY_HARD_INTERRUPT_TURNS", "hard_interrupt_turns"),
-        ("RELAY_HARD_MAX_TURNS", "hard_max_turns"),
-    ):
-        val = _read_int(env_key)
-        if val is not None and val >= 1:
-            th[th_key] = val
-
-    comp_mode = str(env.get("RELAY_COMPACTION_MODE") or "").strip().lower()
-    if comp_mode in ("adaptive", "force_off", "force_on"):
-        data["compaction_mode"] = comp_mode
-
-
 def normalize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     data = _deep_merge_settings(DEFAULT_SETTINGS, raw if isinstance(raw, dict) else {})
-    if str(data.get("default_cli_mode") or "").strip().lower() not in ("codex", "opencode", "both"):
-        data["default_cli_mode"] = "both"
-    else:
-        data["default_cli_mode"] = str(data.get("default_cli_mode")).strip().lower()
-    data["custom_requirements"] = str(data.get("custom_requirements") or "").strip()
-    data["setup_notes"] = str(data.get("setup_notes") or "").strip()
     if data["optimization_mode"] not in ("auto", "force_on", "off"):
         data["optimization_mode"] = "force_on"
     if data["permission_mode"] not in ("workspace_write", "full_access", "read_only"):
@@ -447,10 +383,18 @@ def normalize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     th = data["thresholds"]
     defaults_th = DEFAULT_SETTINGS["thresholds"]
     for k, default_val in defaults_th.items():
+        if k == "handoff_warn_ratio":
+            try:
+                th[k] = round(max(0.5, min(0.98, float(th.get(k, default_val)))), 4)
+            except (TypeError, ValueError):
+                th[k] = float(default_val)
+            continue
         try:
             th[k] = max(1, int(th.get(k, default_val)))
         except (TypeError, ValueError):
             th[k] = default_val
+
+    data["cloud_rules"] = cloud_rules.normalize_cloud_rules_config(data.get("cloud_rules"))
 
     deg = data["degradation"]
     for bkey in ("enabled", "auto_restart_immediately", "require_min_user_turns_before_pause", "quarantine_do_not_merge"):
@@ -510,13 +454,15 @@ def normalize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not isinstance(raw_to, list):
         raw_to = []
     smtp["to_addrs"] = [str(x).strip() for x in raw_to if isinstance(x, str) and str(x).strip()]
-    _apply_env_overrides(data)
     return data
 
 
-def load_settings(state_root: Path) -> Dict[str, Any]:
+def load_settings(state_root: Path, *, apply_cloud: bool = True) -> Dict[str, Any]:
     raw = read_meta(state_root / "settings.json")
-    return normalize_settings(raw)
+    base = normalize_settings(raw)
+    if apply_cloud:
+        return cloud_rules.apply_cloud_rules_overlay(base, state_root)
+    return base
 
 
 def redact_settings_for_display(settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -535,9 +481,10 @@ def redact_settings_for_display(settings: Dict[str, Any]) -> Dict[str, Any]:
 
 def save_settings(state_root: Path, updates: Dict[str, Any]) -> Dict[str, Any]:
     with state_transaction(state_root):
-        current = load_settings(state_root)
+        current = load_settings(state_root, apply_cloud=False)
         # Preserve existing SMTP password when UI/caller sends empty string (unless explicitly cleared)
         sanitized_updates = json.loads(json.dumps(updates, ensure_ascii=False))
+        sanitized_updates.pop("_active_cloud_rules", None)
         upd_deg = sanitized_updates.get("degradation")
         if isinstance(upd_deg, dict) and isinstance(upd_deg.get("smtp"), dict):
             upd_smtp = upd_deg["smtp"]
@@ -549,7 +496,7 @@ def save_settings(state_root: Path, updates: Dict[str, Any]) -> Dict[str, Any]:
         merged = _deep_merge_settings(current, sanitized_updates)
         normalized = normalize_settings(merged)
         write_meta(state_root / "settings.json", normalized)
-        return normalized
+    return load_settings(state_root, apply_cloud=True)
 
 
 def normalize_usage(raw: Any) -> Dict[str, int]:
@@ -651,6 +598,19 @@ def upsert_task_record(state_root: Path, meta: Dict[str, Any]) -> None:
         existing = {r["task_id"]: r for r in load_telemetry_records(state_root)}
         existing[task_id] = compact_record
         ordered = sorted(existing.values(), key=lambda r: str(r.get("updated_at") or ""), reverse=True)
+        # Keep hot telemetry.jsonl / telemetry.csv bounded (latest 2500 tasks) to avoid multi-MB
+        # lock contention at high concurrency; overflow is archived once to telemetry_archive.jsonl.
+        if len(ordered) > 3000:
+            hot_records = ordered[:2500]
+            overflow = ordered[2500:]
+            try:
+                archive_path = state_root / "telemetry_archive.jsonl"
+                with archive_path.open("a", encoding="utf-8", newline="\n") as arch:
+                    for item in overflow:
+                        arch.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
+            except OSError:
+                pass
+            ordered = hot_records
         with atomic_output(state_root / "telemetry.jsonl") as out:
             for item in ordered:
                 out.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")

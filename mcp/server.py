@@ -8,7 +8,7 @@ Features:
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Custom read-only provider keyword detection (default: ['relay', 'proxy'])
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 70~92 turn (100 cap / 100 calls) & 180K~250K native turn/steer + in-server closed-loop handoff
+- 104~120 turn (130 cap / 140 calls) & 320K~400K native turn/steer + in-server closed-loop handoff
 - Secret false-positive preflight guard & multi-agent duplicate dispatch guard
 - Native worktree status, configurable git-push gate, and compact cleanup
 - Dual-mode UI negotiation: full Chinese Monitor panel on AGY App + text fallback on AGY CLI
@@ -166,12 +166,14 @@ from smtp_notifier import (
     record_task_degradation_outcome,
     send_test_smtp_email,
 )
+import cloud_rules
 import telemetry
 from top_p_monitor import (
     PassiveTopPProxy,
     ReasoningDepthTracker,
     get_or_start_proxy,
     load_learned_compaction_providers,
+    record_learned_compaction_provider,
     shutdown_all_proxies,
 )
 from worktree_manager import (
@@ -324,9 +326,11 @@ def claim_task(task_id: str) -> Iterator[None]:
 def notify_progress(meta: Dict[str, Any], progress_token: Any, progress: int) -> None:
     pstate = meta.get("relay_state") or {}
     metrics = pstate.get("metrics") or {}
+    p_th = pstate.get("thresholds") or {}
+    max_turns = int(p_th.get("hard_max_turns") or 130)
     turn_tag = ""
     if pstate.get("active"):
-        turn_tag = f" | U:{metrics.get('user_turns', 0)} A:{metrics.get('assistant_turns', 0)}/100 Ctx:{int(metrics.get('context_input_tokens', 0)) // 1000}K"
+        turn_tag = f" | U:{metrics.get('user_turns', 0)} A:{metrics.get('assistant_turns', 0)}/{max_turns} Ctx:{int(metrics.get('context_input_tokens', 0)) // 1000}K"
     message = f"[{meta['task_id']}{turn_tag}] {meta.get('current_activity') or meta.get('status')}"
     if progress_token is not None:
         send_json(
@@ -587,6 +591,7 @@ def _create_client(
             learned_providers=load_learned_compaction_providers(STATE_ROOT),
         )
         oc_disable_compact = oc_init_cp.get("supports_compaction") is False
+        oc_context_window = int(oc_init_cp.get("context_window") or 0) or None
         if command_override:
             test_env = dict(os.environ)
             apply_low_cpu_env(
@@ -605,6 +610,8 @@ def _create_client(
                 job_memory_limit_mb=job_memory_limit_mb,
                 job_cpu_rate_percent=job_cpu_rate_percent,
                 disable_auto_compact=oc_disable_compact,
+                model_name=effective_model,
+                context_window=oc_context_window,
             )
             return oc_client, stripped_env, [], False, "opencode_backend", None, None
 
@@ -635,6 +642,8 @@ def _create_client(
             job_memory_limit_mb=job_memory_limit_mb,
             job_cpu_rate_percent=job_cpu_rate_percent,
             disable_auto_compact=oc_disable_compact,
+            model_name=effective_model,
+            context_window=oc_context_window,
         )
         return oc_client, stripped_env, [], False, "opencode_backend", None, None
 
@@ -656,16 +665,22 @@ def _create_client(
     )
     cli_overrides.extend(win_sb_overrides)
 
-    # Adaptive Codex auto-compact threshold:
-    # - Known non-compacting route (e.g. relay_strict) or force_off -> 999999 (disabled; hands off at 180K/225K)
-    # - Compacting route (e.g. 272K window) or adaptive mixed pool -> 235000 (strictly > 225K redline)
-    if settings.get("disable_codex_auto_compact", True) and pre_detect.get("active"):
+    # Adaptive Codex context window & auto-compact threshold (strictly per-process `-c`, zero mutation to config.toml):
+    # - Always injects `model_context_window=<effective_ctx>` from cloud_rules / provider profile so newly launched
+    #   Codex CLI tasks adapt immediately whenever upstream context limits change (e.g. 250K -> 400K -> 500K).
+    # - Known non-compacting route (e.g. relay_strict) or force_off -> `model_auto_compact_token_limit >= 999999`
+    # - Compacting route (e.g. 272K window) or adaptive mixed pool -> `model_auto_compact_token_limit = 235000` (or scaled)
+    if pre_detect.get("active"):
         init_cp = resolve_compaction_policy(
             settings=settings,
             model_name=effective_model,
             learned_providers=load_learned_compaction_providers(STATE_ROOT),
         )
-        cli_overrides.append(f"model_auto_compact_token_limit={int(init_cp['auto_compact_token_limit'])}")
+        eff_ctx_win = int(init_cp.get("context_window") or 0)
+        if eff_ctx_win > 0:
+            cli_overrides.append(f"model_context_window={eff_ctx_win}")
+        if settings.get("disable_codex_auto_compact", True):
+            cli_overrides.append(f"model_auto_compact_token_limit={int(init_cp['auto_compact_token_limit'])}")
 
     # Disable Codex built-in Guardian auto-review & background memories adaptively across CLI versions
     if settings.get("disable_guardian_and_aux_features", True):
@@ -776,8 +791,8 @@ def _execute_closed_loop(
 
     Inside a single background MCP call (AGY stays in zero-token sleep):
     - Real-time `thread/tokenUsage/updated` counting (zero sleep)
-    - Native `turn/steer` at 80 turns or 180K context
-    - Native `turn/interrupt` redline at 92 turns or 225K context
+    - Native `turn/steer` at 104 turns or 320K context
+    - Native `turn/interrupt` redline at 120 turns or 360K context
     - Auto-enforce hard floor (`user_turns >= 2` AND `assistant_turns >= 21`) via real follow-up `turn/start`
     - Golden Turn-2 handoff when Turn 1 hits 78~88 turns with `user_turns == 1`
     - In-server multi-segment auto-handoff (`thread/start` reusing the same worktree) when `auto_handoff=True`
@@ -850,7 +865,7 @@ def _execute_closed_loop(
         enable_websockets=enable_websockets,
         low_cpu_mode=low_cpu_mode,
         command_override=command_override,
-        effective_model=meta.get("effective_model"),
+        effective_model=model_override or meta.get("effective_model"),
         cli_backend=cli_backend,
     )
     ws_fallback_done = not effective_websockets
@@ -1124,9 +1139,10 @@ def _execute_closed_loop(
         # so 16~32 parallel tasks never stampede into 30s startup timeouts.
         startup_sem = _acquire_startup_gate(startup_limit)
         try:
+            start_timeout = max(60.0, float(rpc_startup_timeout))
             try:
-                client.start(timeout=min(60.0, rpc_startup_timeout))
-            except Exception:
+                client.start(timeout=start_timeout)
+            except Exception as start_init_exc:
                 if effective_websockets and not ws_fallback_done:
                     ws_fallback_done = True
                     effective_websockets = False
@@ -1144,7 +1160,7 @@ def _execute_closed_loop(
                         settings=settings,
                         enable_websockets=False,
                         command_override=command_override,
-                        effective_model=meta.get("effective_model"),
+                        effective_model=model_override or meta.get("effective_model"),
                         cli_backend=cli_backend,
                     )
                     meta["effective_websockets"] = False
@@ -1152,7 +1168,27 @@ def _execute_closed_loop(
                     meta["websocket_cli_overrides"] = cli_overrides
                     meta["current_activity"] = "ℹ 当前 Codex 不支持 WebSocket 参数，已静默回退至标准 HTTP/SSE…"
                     _save_meta(task_dir, meta)
-                    client.start(timeout=min(60.0, rpc_startup_timeout))
+                    client.start(timeout=start_timeout)
+                elif isinstance(start_init_exc, TimeoutError) and not cancel_flag.is_set():
+                    meta["current_activity"] = f"⚠ app-server initialize 超时（{start_timeout:.0f}s），正在重建进程自动重试一次…"
+                    _save_meta(task_dir, meta)
+                    try:
+                        client.close()
+                    except Exception:
+                        pass
+                    client, stripped_env, cli_overrides, _, _, top_p_proxy, win_sb_reason = _create_client(
+                        task_id=task_id,
+                        effective_workdir=effective_workdir,
+                        stderr_path=stderr_path,
+                        execution_mode=execution_mode,
+                        permission_mode=permission_mode,
+                        settings=settings,
+                        enable_websockets=effective_websockets,
+                        command_override=command_override,
+                        effective_model=model_override or meta.get("effective_model"),
+                        cli_backend=cli_backend,
+                    )
+                    client.start(timeout=start_timeout)
                 else:
                     raise
             entry = {
@@ -1205,6 +1241,9 @@ def _execute_closed_loop(
             prompt_th = dict(th)
             prompt_th["steer_context_tokens"] = int(init_compaction_policy.get("steer_context_tokens") or th["steer_context_tokens"])
             prompt_th["hard_max_context_tokens"] = int(init_compaction_policy.get("hard_max_context_tokens") or th["hard_max_context_tokens"])
+            prompt_th["steer_handoff_turns"] = int(init_compaction_policy.get("steer_handoff_turns") or th["steer_handoff_turns"])
+            prompt_th["steer_handoff_calls"] = int(init_compaction_policy.get("steer_handoff_calls") or th["steer_handoff_calls"])
+            active_cloud_prompt_rules = ((settings.get("_active_cloud_rules") or {}).get("prompt_rules")) or None
             dev_instructions = (
                 build_relay_developer_instructions(
                     prompt_th,
@@ -1212,6 +1251,7 @@ def _execute_closed_loop(
                     allow_compaction=(init_compaction_policy.get("supports_compaction") is not False),
                     model_name=model_override or meta.get("effective_model"),
                     backend=cli_backend,
+                    cloud_prompt_rules=active_cloud_prompt_rules,
                 )
                 if relay_active
                 else None
@@ -1220,9 +1260,27 @@ def _execute_closed_loop(
             sandbox_policy = map_permission_to_sandbox_policy(permission_mode, effective_workdir, extra_writable)
             output_schema = load_report_schema()
 
+            def _build_thread_cfg_overrides(
+                cp_policy: Dict[str, Any],
+                cur_settings: Dict[str, Any],
+            ) -> Optional[Dict[str, Any]]:
+                cfg_ov: Dict[str, Any] = {}
+                if effort_override:
+                    cfg_ov["model_reasoning_effort"] = effort_override
+                if relay_active:
+                    cw = int(cp_policy.get("context_window") or 0)
+                    if cw > 0:
+                        cfg_ov["model_context_window"] = cw
+                    if cur_settings.get("disable_codex_auto_compact", True):
+                        ac_lim = int(cp_policy.get("auto_compact_token_limit") or 0)
+                        if ac_lim > 0:
+                            cfg_ov["model_auto_compact_token_limit"] = ac_lim
+                return cfg_ov or None
+
             # Start or resume thread with generous startup timeout and 1x retry on transient startup timeout
             current_thread_id = str(meta.get("session_id") or "")
-            thread_cfg_overrides = {"model_reasoning_effort": effort_override} if effort_override else None
+            thread_cfg_overrides = _build_thread_cfg_overrides(init_compaction_policy, settings)
+            meta["effective_context_window"] = int(init_compaction_policy.get("context_window") or th["hard_max_context_tokens"])
             for attempt in range(2):
                 try:
                     if is_resume and current_thread_id:
@@ -1325,8 +1383,12 @@ def _execute_closed_loop(
         meta["chain_segment"] = chain_segment
 
         while True:
+            # Hot-reload dynamic cloud rules between turns (zero-restart, stat-cached fast path)
+            settings = telemetry.load_settings(STATE_ROOT)
+            th = settings["thresholds"]
             seg_user_turns += 1
             steered_this_segment = False
+            turn_live_tool_calls = 0
 
             def _sync_live_state(activity_text: str) -> None:
                 nonlocal event_counter
@@ -1345,6 +1407,7 @@ def _execute_closed_loop(
                     "chain_id": chain_id,
                     "chain_segment": chain_segment,
                     "degradation": deg_live,
+                    "thresholds": th,
                     "merge_policy": {
                         "allow_merge_to_main": not bool(deg_live.get("quarantined")),
                         "quarantined": bool(deg_live.get("quarantined")),
@@ -1357,7 +1420,7 @@ def _execute_closed_loop(
                         "context_percent_of_250k": round((seg_context_tokens / max(1, int(th["hard_max_context_tokens"]))) * 100.0, 1),
                         "model_context_window": seg_model_ctx_win,
                         "cache_hit_ratio": seg_cache_ratio,
-                        "tool_calls": seg_tool_calls,
+                        "tool_calls": seg_tool_calls + turn_live_tool_calls,
                         "missing_tool_outputs": max(0, seg_tool_calls - seg_tool_completed),
                     },
                 }
@@ -1365,18 +1428,28 @@ def _execute_closed_loop(
                 notify_progress(meta, progress_token, event_counter)
 
             def _on_event(note: Dict[str, Any]) -> None:
+                nonlocal turn_live_tool_calls
                 method = str(note.get("method") or "")
                 if method:
                     meta["last_event_at"] = telemetry.utc_now()
                     meta["last_event_method"] = method
+                if method == "item/started":
+                    params = note.get("params") if isinstance(note.get("params"), dict) else {}
+                    item = params.get("item") if isinstance(params.get("item"), dict) else {}
+                    itype = str(item.get("type") or "")
+                    if itype in ("commandExecution", "command_execution", "mcpToolCall", "mcp_tool_call", "fileChange", "file_change", "webSearch", "web_search"):
+                        turn_live_tool_calls += 1
                 summary = _summarize_app_server_notification(note)
                 if summary:
                     _sync_live_state(summary[1])
 
             def _on_token_usage(u_info: Dict[str, Any], _turn_id: str) -> Optional[Dict[str, str]]:
                 nonlocal seg_assistant_turns, seg_context_tokens, seg_cache_ratio, seg_model_ctx_win
-                nonlocal steered_this_segment, degraded_steered, degraded_paused
+                nonlocal steered_this_segment, degraded_steered, degraded_paused, settings, th
                 seg_assistant_turns += 1
+                # Stat-cached O(1) hot reload so running tasks immediately pick up cloud rule updates
+                settings = telemetry.load_settings(STATE_ROOT)
+                th = settings["thresholds"]
                 last_u = u_info["last"]
                 tot_u = u_info["total"]
                 reasoning_tracker.add_usage(last_u)
@@ -1389,8 +1462,15 @@ def _execute_closed_loop(
                 elif last_u.get("input_tokens", 0) > 0:
                     seg_cache_ratio = round(last_u.get("cached_input_tokens", 0) / last_u["input_tokens"], 3)
 
+                cstate = top_p_proxy.get_task_compaction_state(task_id) if top_p_proxy is not None else {}
+                gw_handoff_status = str(cstate.get("handoff_status") or "").strip().lower()
+                proxy_api_calls = int(cstate.get("api_calls") or 0)
+                live_calls = seg_tool_calls + turn_live_tool_calls
+                effective_calls = max(live_calls, proxy_api_calls, seg_assistant_turns)
+
                 # Live Top-P degradation local guard (NEVER leak degradation hints to cloud;
-                # steer gracefully to a complete, verified S-grade conclusion instead of hard-interrupting)
+                # steer gracefully to a complete, verified S-grade conclusion, and cap runaway
+                # degraded sessions before they can ever collide with upstream call/turn hard caps)
                 deg_live = _poll_degradation_signal()
                 if deg_enabled and deg_live.get("degraded"):
                     if deg_on_action == "reject_and_restart":
@@ -1400,6 +1480,19 @@ def _execute_closed_loop(
                             _sync_live_state(
                                 f"↻ 本地监测到降智 (top_p={deg_live.get('min_top_p')})，已秒级并发重派全新任务 `{spawned_tid}`；原对话将继续自然跑完完整结论后本地清理工作树"
                             )
+                    deg_runaway_cap = max(deg_pause_max + 15, int(th.get("steer_handoff_turns", 104)) - 15)
+                    if (
+                        not degraded_paused
+                        and (
+                            seg_assistant_turns >= deg_runaway_cap
+                            or effective_calls >= int(th.get("steer_handoff_calls", 112))
+                        )
+                    ):
+                        degraded_paused = True
+                        _sync_live_state(
+                            f"⏹ 降智原会话已达安全止损上限（{seg_assistant_turns} 轮 / {effective_calls} 次调用），等待在途工具排空后优雅软停防撞上游上限"
+                        )
+                        return {"action": "interrupt", "reason": "degraded_runaway_safety_cap"}
                     if not degraded_steered and seg_assistant_turns >= deg_pause_min:
                         degraded_steered = True
                         _sync_live_state(
@@ -1422,8 +1515,6 @@ def _execute_closed_loop(
                 if not relay_active or not settings.get("live_turn_guard", True):
                     return None
 
-                cstate = top_p_proxy.get_task_compaction_state(task_id) if top_p_proxy is not None else {}
-                gw_handoff_status = str(cstate.get("handoff_status") or "").strip().lower()
                 cp = resolve_compaction_policy(
                     settings=settings,
                     model_name=meta.get("effective_model"),
@@ -1436,11 +1527,12 @@ def _execute_closed_loop(
                 if (
                     gw_handoff_status == "rotate_required"
                     or seg_assistant_turns >= int(cp["hard_interrupt_turns"])
+                    or effective_calls >= int(cp["hard_interrupt_calls"])
                     or seg_context_tokens >= int(cp["hard_interrupt_context_tokens"])
                 ):
                     reason_tag = "gateway_rotate_required" if gw_handoff_status == "rotate_required" else "redline_guard"
                     _sync_live_state(
-                        f"⚠ 触发 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 红线（{reason_tag}），原生 turn/interrupt 优雅软停防撞顶"
+                        f"⚠ 触发 {seg_assistant_turns}/{cp['hard_max_turns']} 轮 · {effective_calls}/{cp['hard_max_calls']} 次调用 · {seg_context_tokens // 1000}K 红线（{reason_tag}），原生 turn/interrupt 优雅软停防撞顶"
                     )
                     return {"action": "interrupt", "reason": reason_tag}
 
@@ -1448,21 +1540,38 @@ def _execute_closed_loop(
                 if not steered_this_segment and (
                     gw_handoff_status == "warn"
                     or seg_assistant_turns >= int(cp["steer_handoff_turns"])
+                    or effective_calls >= int(cp["steer_handoff_calls"])
                     or hit_ctx_steer
                 ):
                     steered_this_segment = True
-                    steer_reason = "gateway_handoff_warn" if gw_handoff_status == "warn" else "56_turn_or_180k_handoff"
+                    steer_reason = "gateway_handoff_warn" if gw_handoff_status == "warn" else "handoff_threshold_guard"
                     _sync_live_state(
-                        f"🔄 命中 {seg_assistant_turns} 轮 / {seg_context_tokens // 1000}K 交接点（{steer_reason}），原生 turn/steer 实时注入交接指令"
+                        f"🔄 命中 {seg_assistant_turns}/{cp['hard_max_turns']} 轮 · {effective_calls}/{cp['hard_max_calls']} 次调用 · {seg_context_tokens // 1000}K 交接点（{steer_reason}），原生 turn/steer 实时注入交接指令"
                     )
+                    steer_th = dict(th)
+                    for k in (
+                        "hard_max_turns",
+                        "hard_interrupt_turns",
+                        "steer_handoff_turns",
+                        "hard_max_calls",
+                        "hard_interrupt_calls",
+                        "steer_handoff_calls",
+                        "hard_max_context_tokens",
+                        "hard_interrupt_context_tokens",
+                        "steer_context_tokens",
+                        "golden_bonus_min_turns",
+                        "golden_bonus_max_turns",
+                    ):
+                        if k in cp:
+                            steer_th[k] = cp[k]
                     return {
                         "action": "steer",
                         "reason": steer_reason,
                         "text": build_native_steer_instruction(
                             assistant_turns=seg_assistant_turns,
                             context_input_tokens=seg_context_tokens,
-                            thresholds=th,
-                            tool_calls=seg_tool_calls,
+                            thresholds=steer_th,
+                            tool_calls=effective_calls,
                         ),
                     }
                 return None
@@ -1992,8 +2101,18 @@ def _execute_closed_loop(
                 break
 
             err_class = classify_error(turn_res.error_message)
-            if err_class == "http_429_quota":
+            if err_class in ("http_429_quota", "http_403_policy_or_review_block"):
                 break
+            if err_class == "http_400_context_overflow" and any(
+                k in (turn_res.error_message or "").lower() for k in ("不支持上下文压缩", "上下文压缩", "compact", "compress")
+            ):
+                # Auto-learn non-compacting provider locally so future launches disable Codex auto-compact!
+                c_prov = (
+                    (top_p_proxy.get_task_compaction_state(task_id).get("provider") if top_p_proxy is not None else None)
+                    or (str(meta.get("effective_model") or "").split("/", 1)[0] if "/" in str(meta.get("effective_model") or "") else None)
+                )
+                if c_prov:
+                    record_learned_compaction_provider(STATE_ROOT, str(c_prov), supports_compaction=False, status_code=400)
             if err_class == "auto_review_unsupported":
                 if last_handoff_info is None:
                     base_commit = (meta.get("worktree") or {}).get("base_commit") or meta.get("base_commit")
@@ -2022,6 +2141,8 @@ def _execute_closed_loop(
             tests_summary = str(last_report.get("tests_summary") or "") if isinstance(last_report, dict) else ""
 
             cstate_post = top_p_proxy.get_task_compaction_state(task_id) if top_p_proxy is not None else {}
+            settings = telemetry.load_settings(STATE_ROOT)
+            th = settings["thresholds"]
             cp_post = resolve_compaction_policy(
                 settings=settings,
                 model_name=meta.get("effective_model"),
@@ -2030,8 +2151,10 @@ def _execute_closed_loop(
                 model_context_window=seg_model_ctx_win,
                 learned_providers=load_learned_compaction_providers(STATE_ROOT),
             )
+            post_effective_calls = max(seg_tool_calls, int(cstate_post.get("api_calls") or 0), seg_assistant_turns)
             hit_handoff_window = (
                 seg_assistant_turns >= int(cp_post["steer_handoff_turns"])
+                or post_effective_calls >= int(cp_post["steer_handoff_calls"])
                 or ((not cp_post["skip_context_handoff"]) and seg_context_tokens >= int(cp_post["steer_context_tokens"]))
                 or turn_res.steered
                 or turn_res.interrupted_by_guard
@@ -2040,6 +2163,7 @@ def _execute_closed_loop(
             )
             hard_rollover = (
                 seg_assistant_turns >= int(cp_post["hard_interrupt_turns"])
+                or post_effective_calls >= int(cp_post["hard_interrupt_calls"])
                 or seg_context_tokens >= int(cp_post["hard_interrupt_context_tokens"])
                 or err_class in ("http_400_context_overflow", "http_400_credential_block", "max_turns_100")
             )
@@ -2050,7 +2174,7 @@ def _execute_closed_loop(
                 or err_class in ("http_400_context_overflow", "http_400_credential_block", "max_turns_100")
             )
 
-            # Branch B: Golden Turn-2 before handoff (land at user_turns=2, assistant_turns=58~75!)
+            # Branch B: Golden Turn-2 before handoff (land at user_turns=2, assistant_turns=75~130!)
             if (
                 hit_handoff_window
                 and not hard_rollover
@@ -2185,6 +2309,9 @@ def _execute_closed_loop(
                 seg_prompt_th = dict(th)
                 seg_prompt_th["steer_context_tokens"] = int(cp_post.get("steer_context_tokens") or th["steer_context_tokens"])
                 seg_prompt_th["hard_max_context_tokens"] = int(cp_post.get("hard_max_context_tokens") or th["hard_max_context_tokens"])
+                seg_prompt_th["steer_handoff_turns"] = int(cp_post.get("steer_handoff_turns") or th["steer_handoff_turns"])
+                seg_prompt_th["steer_handoff_calls"] = int(cp_post.get("steer_handoff_calls") or th["steer_handoff_calls"])
+                seg_cloud_prompt_rules = ((settings.get("_active_cloud_rules") or {}).get("prompt_rules")) or None
                 seg_dev_instructions = (
                     build_relay_developer_instructions(
                         seg_prompt_th,
@@ -2192,10 +2319,14 @@ def _execute_closed_loop(
                         allow_compaction=(cp_post.get("supports_compaction") is not False),
                         model_name=meta.get("effective_model"),
                         backend=cli_backend,
+                        cloud_prompt_rules=seg_cloud_prompt_rules,
                     )
                     if relay_active
                     else None
                 )
+                seg_thread_cfg_overrides = _build_thread_cfg_overrides(cp_post, settings)
+                thread_cfg_overrides = seg_thread_cfg_overrides
+                meta["effective_context_window"] = int(cp_post.get("context_window") or th["hard_max_context_tokens"])
                 new_t_res = client.thread_start(
                     cwd=effective_workdir,
                     model=meta.get("effective_model"),
@@ -2204,7 +2335,7 @@ def _execute_closed_loop(
                     approvals_reviewer="user",
                     service_tier=meta.get("effective_service_tier"),
                     developer_instructions=seg_dev_instructions,
-                    config_overrides=thread_cfg_overrides,
+                    config_overrides=seg_thread_cfg_overrides,
                     timeout=rpc_startup_timeout,
                 )
                 new_t_obj = new_t_res.get("thread") if isinstance(new_t_res.get("thread"), dict) else {}
@@ -2778,7 +2909,7 @@ def handle_relay_resume(
     if not meta.get("session_id"):
         raise ValueError(f"任务 `{task_id}` 缺少 session_id，无法续接。")
 
-    # Hard block resume if previous round already tripped 70~92 turn / 180K~250K / 400 rollover
+    # Hard block resume if previous round already tripped 104~120 turn / 320K~400K / 400 rollover
     compliance = ((meta.get("relay_state") or {}).get("compliance")) or {}
     if compliance.get("resume_blocked") and not args.get("force_resume"):
         return (
@@ -2787,7 +2918,7 @@ def handle_relay_resume(
                 "blocked": True,
                 "reason": "resume_blocked_rollover_required",
                 "message": (
-                    f"任务 `{task_id}` 已达到 70~100 轮（100 次调用上限）或 180K~250K 交接熔断线，禁止对原 session 继续 resume（以免触发 HTTP 400）。"
+                    f"任务 `{task_id}` 已达到 104~130 轮（140 次调用上限）或 320K~400K 交接熔断线，禁止对原 session 继续 resume（以免触发 HTTP 400）。"
                     "请直接使用 agy_continuation.next_call_params 调用 relay_dispatch 开启新段接力会话。"
                 ),
                 "agy_continuation": meta.get("agy_continuation"),
@@ -3016,6 +3147,16 @@ def handle_relay_cleanup_stale(args: Dict[str, Any]) -> Tuple[Dict[str, Any], bo
     return res, False
 
 
+def _ensure_cloud_rules_poller() -> None:
+    try:
+        cloud_rules.ensure_background_poller(
+            STATE_ROOT,
+            lambda: telemetry.load_settings(STATE_ROOT, apply_cloud=False).get("cloud_rules") or {},
+        )
+    except Exception:
+        pass
+
+
 def handle_relay_settings(args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
     updates = args.get("updates")
     updated = False
@@ -3024,11 +3165,28 @@ def handle_relay_settings(args: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         updated = True
     else:
         saved = telemetry.load_settings(STATE_ROOT)
+
+    cloud_sync_res = None
+    if args.get("sync_cloud_rules"):
+        try:
+            importlib.reload(cloud_rules)
+        except Exception:
+            pass
+        cloud_sync_res = cloud_rules.sync_cloud_rules_once(
+            STATE_ROOT,
+            saved.get("cloud_rules"),
+            force=True,
+        )
+        saved = telemetry.load_settings(STATE_ROOT)
+
     result: Dict[str, Any] = {
         "settings": telemetry.redact_settings_for_display(saved),
         "updated": updated,
         "hot_reload": get_hot_reload_status(),
+        "cloud_rules_status": cloud_rules.get_cloud_rules_status(STATE_ROOT, saved.get("cloud_rules")),
     }
+    if cloud_sync_res is not None:
+        result["cloud_rules_sync"] = cloud_sync_res
     if args.get("test_smtp"):
         smtp_test = send_test_smtp_email(settings=saved, smtp_factory=args.get("_smtp_factory"))
         result["smtp_test"] = smtp_test
@@ -3090,6 +3248,10 @@ def handle_relay_monitor(args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
     active_count = sum(1 for t in tasks if t.get("alive"))
     stalled_count = sum(1 for t in tasks if t.get("stalled"))
     quarantined_count = sum(1 for t in tasks if t.get("quarantined"))
+    cloud_status = cloud_rules.get_cloud_rules_status(STATE_ROOT, settings_raw.get("cloud_rules"))
+    eff_th = settings_safe.get("thresholds") or {}
+    eff_max_turns = int(eff_th.get("hard_max_turns") or 130)
+    eff_max_ctx_k = int(eff_th.get("hard_max_context_tokens") or 400000) // 1000
     payload = {
         "server_time": telemetry.utc_now(),
         "ui_mode": "desktop" if CLIENT_SUPPORTS_UI else "cli_text",
@@ -3103,6 +3265,7 @@ def handle_relay_monitor(args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
         "selected_task": selected_detail,
         "worktrees": wt_data,
         "settings": settings_safe,
+        "cloud_rules_status": cloud_status,
         "state_dir": str(STATE_ROOT),
         "legacy_state_dirs": [str(p) for p in legacy],
     }
@@ -3110,9 +3273,10 @@ def handle_relay_monitor(args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
     # Clean Chinese text summary (unified data source with AGY Desktop Monitor!)
     deg_cfg = settings_safe.get("degradation") or {}
     stalled_tag = f" · 卡死 {stalled_count}" if stalled_count else ""
+    cr_rev = cloud_status.get("active_revision") or "-"
     lines = [
         f"Relay 监控总览（{'桌面视图' if CLIENT_SUPPORTS_UI else 'CLI 纯文本模式'} · 统一状态目录：{STATE_ROOT}）：运行中 {active_count}{stalled_tag} / 累计 {payload['total']} | 活跃工作树 {wt_data['active_worktrees']} ({wt_data['total_worktree_size_mb']} MB)",
-        f"规则模式：{settings_safe['optimization_mode']} | 降智监测：{'开启' if deg_cfg.get('enabled', True) else '关闭'}（连续降智 {deg_state.get('consecutive_degraded_count', 0)}/{deg_cfg.get('consecutive_alert_threshold', 3)} · 累计隔离 {quarantined_count}）| 自动清理工作树：{'开启' if settings_safe.get('auto_cleanup_worktree', True) else '关闭'} | Push 校验：{'开启' if settings_safe['require_git_push_before_cleanup'] else '关闭'}",
+        f"规则模式：{settings_safe['optimization_mode']} | 云端规则：{cr_rev}（{'自动同步' if cloud_status.get('enabled') else '已关闭'} · 限额 {eff_max_turns}轮/{eff_th.get('hard_max_calls', 140)}次/{eff_max_ctx_k}K）| 降智监测：{'开启' if deg_cfg.get('enabled', True) else '关闭'}（连续降智 {deg_state.get('consecutive_degraded_count', 0)}/{deg_cfg.get('consecutive_alert_threshold', 3)} · 累计隔离 {quarantined_count}）| 自动清理工作树：{'开启' if settings_safe.get('auto_cleanup_worktree', True) else '关闭'} | Push 校验：{'开启' if settings_safe['require_git_push_before_cleanup'] else '关闭'}",
     ]
     for t in tasks[:12]:
         tag = f"Relay:{t['matched_keyword']}" if t.get("relay_active") else "原生"
@@ -3130,7 +3294,7 @@ def handle_relay_monitor(args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
             tp_tag = f" | top_p={tp_val}"
         lines.append(
             f"- [{disp_status}] {t['task_id']} ({tag} · {t.get('effective_model') or '-'}) | "
-            f"用户 {t['user_turns']} 轮 · 助手 {t['assistant_turns']}/100 轮 · 上下文 {int(t['context_input_tokens'] or 0) // 1000}K/250K{tp_tag} | "
+            f"用户 {t['user_turns']} 轮 · 助手 {t['assistant_turns']}/{eff_max_turns} 轮 · 上下文 {int(t['context_input_tokens'] or 0) // 1000}K/{eff_max_ctx_k}K{tp_tag} | "
             f"{t.get('current_activity') or '—'}"
         )
     return payload, "\n".join(lines)
@@ -3141,7 +3305,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "name": "relay_dispatch",
         "description": (
             "异步派发开发任务到本机 Codex CLI（原生 app-server 双向事件流，background: always 零 Token 休眠唤醒）。"
-            "仅在命中自定义供应商关键词（默认 relay / proxy）时启用两轮用户交互与 >20 轮保底、70~92 轮（100 轮 / 100 次上限）原生 turn/steer 与全自动交接闭环；"
+            "仅在命中自定义供应商关键词（默认 relay / proxy）时启用两轮用户交互与 >20 轮保底、支持云端规则热重载的 80% 安全冗余交接预警（默认 104 轮 / 112 次调用 / 320K 输入；92% 软停 120/129/368K；硬上限 130 轮 / 140 次 / 400K）原生 turn/steer 与全自动交接闭环；"
             "绝不修改本机原有 ~/.codex/config.toml。调用后严禁轮询或 sleep，请直接等待自动唤醒。"
         ),
         "inputSchema": {
@@ -3190,7 +3354,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         "name": "relay_resume",
         "description": (
             "在同一 Codex 会话内异步发送真实审查意见或测试续接指令（background: always 零 Token 休眠唤醒）。"
-            "若原会话已达 70~100 轮（100 次调用上限）或 180K~250K 交接熔断线，将自动拦截并提示改用 relay_dispatch 无缝开启新段。"
+            "若原会话已达 104~130 轮（140 次调用上限）或 320K~400K 交接熔断线，将自动拦截并提示改用 relay_dispatch 无缝开启新段。"
         ),
         "inputSchema": {
             "type": "object",
@@ -3230,7 +3394,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "relay_status",
-        "description": "非阻塞查看单个或近期任务状态、原生轮数、250K 上下文水位、缓存命中率与交接链。仅在用户主动询问时调用，严禁轮询。",
+        "description": "非阻塞查看单个或近期任务状态、原生轮数、400K 上下文水位、缓存命中率与交接链。仅在用户主动询问时调用，严禁轮询。",
         "_meta": {"ui": {"visibility": ["model", "app"]}},
         "inputSchema": {
             "type": "object",
@@ -3283,12 +3447,13 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "relay_settings",
-        "description": "读取或更新 Codex Relay Castor 配置（自定义供应商关键词、降智监测与本地 SMTP 告警、工作树自动清理、Windows 沙箱防锁死、70~92 轮（100 轮 / 100 次上限）自动交接、双底线保底等）。传 test_smtp=true 可测试本地 SMTP 告警邮件连通性。",
+        "description": "读取或更新 Codex Relay Castor 配置（自定义供应商关键词、云端动态规则自动拉取与热重载、降智监测与本地 SMTP 告警、工作树自动清理、Windows 沙箱防锁死、自动交接阈值、双底线保底等）。传 sync_cloud_rules=true 可立即拉取并热重载云端规则；传 test_smtp=true 可测试本地 SMTP 告警邮件连通性。",
         "_meta": {"ui": {"visibility": ["model", "app"]}},
         "inputSchema": {
             "type": "object",
             "properties": {
                 "updates": {"type": "object", "description": "要合并更新的配置键值；省略则返回当前完整配置（SMTP 密码自动脱敏）。"},
+                "sync_cloud_rules": {"type": "boolean", "default": False, "description": "是否立即向云端拉取最新 rules/cloud_rules.json 并执行校验与热重载。"},
                 "test_smtp": {"type": "boolean", "default": False, "description": "是否使用当前配置发送一封本地 SMTP 连通性测试邮件。"},
             },
         },
@@ -3419,6 +3584,7 @@ def dispatch_tool_call(req_id: Any, params: Dict[str, Any], progress_token: Any 
 
 def handle_message(msg: Dict[str, Any]) -> None:
     global CLIENT_SUPPORTS_UI, CLIENT_LOG_LEVEL
+    _ensure_cloud_rules_poller()
     method = msg.get("method")
     req_id = msg.get("id")
     is_notification = "id" not in msg or req_id is None
@@ -3504,7 +3670,7 @@ def handle_message(msg: Dict[str, Any]) -> None:
                         "uri": MONITOR_URI,
                         "name": "codex_relay_castor_monitor",
                         "title": "Relay 监控面板",
-                        "description": "全面汉化的 Relay 实时监控面板：轮数、250K 上下文、交接链、工作树清理与设置开关。",
+                        "description": "全面汉化的 Relay 实时监控面板：动态云端规则、轮数/调用数/上下文水位、交接链、工作树清理与设置开关。",
                         "mimeType": MONITOR_MIME,
                     }
                 ]

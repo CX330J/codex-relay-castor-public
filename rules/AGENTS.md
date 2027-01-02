@@ -3,7 +3,7 @@
 你已启用 `codex-relay-castor` 插件（提供 `relay_dispatch`、`relay_resume`、`relay_steer`、`relay_status`、`relay_worktree_status`、`relay_cleanup_worktree`、`relay_cleanup_stale`、`relay_settings`、`relay_cancel`、`relay_feedback`、`relay_monitor`）。
 
 ## 1. 快速派发与零 Token 休眠铁律
-- **直接调用工具，严禁翻看插件自身源码**：调用 `relay_*` 工具前，严禁读取 `codex-relay-castor` 插件自身的源码文件（如 `server.py`、`worktree_manager.py`、`relay_engine.py` 等）；直接按工具参数 schema 立即调用即可。
+- **直接调用工具，严禁翻看插件自身源码**：调用 `relay_*` 工具前，严禁读取插件自身的源码文件（如 `server.py`、`worktree_manager.py`、`relay_engine.py` 等）；直接按工具参数 schema 立即调用即可。
 - **非 Git / 干净空目录直接派发**：新建普通空目录后直接传 `workdir`（可设 `use_worktree: false`；即使 `use_worktree: true`，插件对非 Git 目录也会自动平滑跳过工作树创建），无需专门 `git init` 试探。用户要求“原样转发提示词”时，确认目录存在与模型名后应在 1~2 步内立即调用 `relay_dispatch`。
 - `relay_dispatch` 和 `relay_resume` 均为后台异步工具（`background: "always"`, `timeoutSeconds: -1`）。
 - 派发或续接后，**绝不轮询** `relay_status` 或 `relay_monitor`，**绝不调用 `sleep`**，**绝不设置轮询定时器**。告知用户已派发（含 `task_id`、模型/推理档位与工作树分支）后，直接处理无关工作或结束当前回合进入**零 Token 休眠**，等待系统自动唤醒。
@@ -16,7 +16,7 @@
 ## 3. 严格消费 `agy_continuation` 与 `relay_state` 闭环
 任务唤醒后，优先读取返回 JSON 中的 `relay_state` 与 `agy_continuation`：
 - 若 `recommended_action == "resume_same_session"`（例如尚未同时满足 `user_turns >= 2` 与 `assistant_turns >= 21`，或需要真实验收修复）：不得提前结案，直接沿用原 `task_id` 调用 `relay_resume` 发送真实代码审查/测试验证指令并再次进入零 Token 休眠。
-- 若 `recommended_action == "handoff_new_session"`（已达 70~92 轮 / 100 轮或 100 次调用上限，或 180K~250K 上下文或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
+- 若 `recommended_action == "handoff_new_session"`（已达动态交接水位，<!-- cloud-rules:agents-handoff-limits -->当前默认按 80% 安全冗余预警 **104 轮 / 112 次调用 / 320K 输入**、92% 软停红线 **120 轮 / 129 次调用 / 368K 输入**，官方硬上限 **130 轮 / 140 次调用 / 400K 输入**<!-- /cloud-rules:agents-handoff-limits -->，或 HTTP 400 熔断）：严禁对已锁定旧会话再调 `relay_resume`；直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（携带 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`）无缝续接，并再次进入零 Token 休眠。
 - 若 `recommended_action == "degraded_auto_restarted"`（插件已在检测到降智的瞬间自动并发重派了干净新任务 `agy_continuation.auto_restarted_task_id`，原对话必须照常跑满 **40~50 轮**、满足真实工具调用与配对结果闭环、`user_turns >= 2` 且等待在途工具排空后再自然结束并清理工作树）：**切勿重复派发新任务！** 等待新任务自动唤醒即可。
 - 若 `recommended_action == "degraded_reject_and_restart"`（尚未自动重开时的兜底：命中 `top_p < 0.999` 疑似降智，已在跑满 **40~50 轮**与完整工具调用/配对结果闭环后打回结束并自动清理对应工作树）：**严禁沿用旧工作树或合入代码！** 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch` 重新开启干净新任务（上限 **8 次**，携带 `degraded_review_round`、`review_source_task_id`、`review_history`）。
 - 若 `recommended_action == "degraded_retry_limit_reached"`（降智打回重开已达 8/8 次上限）：**停止继续重开第 9 次！** 对应工作树已自动清理，主模型 AGY 必须立即将 `agy_continuation.agy_report` 完整汇报给用户并等待人工决策。
@@ -27,8 +27,8 @@
 - **开局首问（`spec`）**：无论是 Codex CLI 还是 OpenCode CLI（Gemini），除非用户明确要求原样直发，否则每个 `spec` 必须具体且互不重复（杜绝套用同模板刷量），写清：①具体工程目标、②涉及的相关模块与依赖（明确只改任务必需文件）、③技术约束、④可验证的针对性测试命令与验收标准，并明确要求走完「独立定位根因 → 联动多文件实施 → 针对性验证 → 失败自主纠偏」完整闭环；严禁把单轮问答、只查一行或无关小改动单独开会话（分档近 50 条窗口**无短会话豁免**，S 档需 ≥95% 通过率 + 复杂多文件工程质量）。
 - **防 Top 3 失败原因与预警头对齐**：
   - 每次发起工具调用必须等待配对结果返回后再收尾/交接/中断（插件侧 `turn/interrupt` 前自动等待 `active_tool_items` 排空 25s，防 `工具执行结果缺失`）；降智原对话同样必须走完 **40~50 轮**、真实工具调用与 `user_turns >= 2` 完整闭环，严禁提前裸停或中途截断。结束前用完整简洁语句输出结构化结论与实测证据（防 `回复中途结束`）；自动续接遵循「单次失败即停止」避免循环短会话。
-  - 网关响应头 `X-Pirten-Handoff-Status` 为 `warn`（上限 70%）时平滑收口并写入精简脱敏 6 段式 `HANDOFF.md`（≤800 字 / ≤120 行，含排雷、勿动边界及**一句含具体子任务与可验证验收结果的可复制开场白**）；为 `rotate_required` 时立刻优雅软停切换新会话。
-  - 黄金加分区间 **58–75 轮**（单场合格且符合计奖条件时榜单积分额外 `+10%`，不凑轮数）。
+  - 网关响应头 `X-Pirten-Handoff-Status` 为 `warn`（<!-- cloud-rules:agents-warn-header -->官方 85% 为 111/119/340K，本地按 **80% 安全冗余**：104 轮 / 112 次调用 / 320K 输入提前收口<!-- /cloud-rules:agents-warn-header -->）时平滑收口并写入精简脱敏 6 段式 `HANDOFF.md`（≤800 字 / ≤120 行，含排雷、勿动边界及**一句含具体子任务与可验证验收结果的可复制开场白**）；为 `rotate_required` 时立刻优雅软停切换新会话。
+  - <!-- cloud-rules:agents-golden-zone -->黄金加分区间 **75–130 轮**（区间内 +10%，每场一次，不刻意凑轮数；随云端 `rules/cloud_rules.json` 自动热重载更新）。<!-- /cloud-rules:agents-golden-zone -->
   - Gemini 仅限 OpenCode 接入、共享 8 并发（高负载优先续聊，S/A 优先），安全复核期间暂停 Gemini 调用。
 - **真人数据四质量（4Q）优化准则**：
   - **降零编辑率、提闭环率**：不要批量派发“纯只读审查”空转任务；审查任务优先合并为「定位问题 → 就地修复跨文件实现与调用点 → 补测并跑通针对性测试 → 输出实测命令与结果」的可执行闭环。
@@ -43,15 +43,16 @@
 ## 6. 验收后的工作树与大日志清理
 - 验收通过（且在启用 `require_git_push_before_cleanup` 时完成 `git push`）后，调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积 Worktree、临时本地分支与大体积过程日志（保留轻量 `meta.json` 与遥测汇总），防止本地文件堆积。
 
-## 7. OpenCode CLI 与 Codex CLI 统一调用规范（`codex-relay-castor`）
-- **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、70~92 轮（100 轮 / 100 次调用上限）与 180K~225K `HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
-- **Codex CLI 渠道规则（通配符配置，默认参数可动态调整）**：
-  - 不可压缩类通道（`relay_strict`）：默认 250K 上下文、**禁用自动压缩**（180K 提醒 / 225K 硬停交接），可通过 `settings.json`、`relay_settings` 或环境变量动态修改。
-  - 可压缩兼容类通道（`relay_compat`）：默认 272K 上下文、允许 Codex 原生压缩（235K 自动压缩 / 258K 红线，100 轮 / 100 次调用上限内可不新开会话）。
+## 7. OpenCode CLI 与 Codex CLI 统一调用规范
+- **统一入口**：无论是 Codex CLI（`backend="codex"` / 默认）还是 OpenCode CLI（`backend="opencode"`），一律通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 统一编排，严格共享同一套零 Token 休眠、两轮用户交互 + >20 轮保底、云端规则自动热重载（<!-- cloud-rules:agents-unified-summary -->当前 GPT 按 80% 安全冗余交接 104 轮 / 112 次调用 / 320K，92% 红线 120/129/368K，硬上限 130 轮 / 140 次 / 400K，且新开 CLI 进程自动注入对应上下文窗口<!-- /cloud-rules:agents-unified-summary -->）`HANDOFF.md` 交接闭环、并发 `use_worktree: true`、防凭据误触与验收后删大留轻规则。
+- **Codex CLI 渠道规则（通配符配置，默认参数随云端规则自动热重载）**：
+  - `relay_strict` / `relay_compat` 等**所有供应商默认统一禁用原生上下文压缩**（`compaction_mode: "force_off"`，进程级注入 `model_auto_compact_token_limit >= 999999` 与 OpenCode `compaction: {auto: false, prune: false}`），统一按 80%/92% 动态水位走 `HANDOFF.md` 无缝交接。
+  - `relay_strict` 类通道：<!-- cloud-rules:agents-strict-profile -->400K 上下文（320K 80% 冗余提醒 / 368K 92% 红线交接；104/120/130 轮与 112/129/140 次调用）<!-- /cloud-rules:agents-strict-profile -->，可通过 `settings.json`、`relay_settings` 或云端规则动态调整。
+  - `relay_compat` 类通道：<!-- cloud-rules:agents-compat-profile -->272K 上下文（当前同样默认禁用原生压缩，按 217K/250K 走 `HANDOFF.md` 交接）<!-- /cloud-rules:agents-compat-profile -->。
   - 会话粘性路由（如 `auto/*`）：开启严格会话粘性，严禁跨通道切换；未知新增通道默认按本地被动响应自适应并在压缩报错时自动归类为不可压缩（绝不覆盖既定策略）。
 - **OpenCode CLI（`*gemini*` / `*neon*` 通用规则）**：
   - **固定使用原生 Gemini 模型协议**：派发时传 `backend="opencode"` 与 `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），走 `@ai-sdk/google` 原生协议（`http://<gateway-host>:<gateway-port>/v1beta/models`）；严禁切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考档位全程锁定为 `high`（`variant="high"`，可通过 `OPENCODE_LOCKED_VARIANT` 调整），**严禁动态降档、改档或关闭思考**；标题与轻量辅助请求固定走 `<aux-small-model>`。
-  - **上下文禁用自动压缩**：`*gemini*` / `*neon*` 默认禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），上下文上限已提升至 **1M**（`700K` 提醒 / `850K` 硬停，GPT 维持 `250K`）；到达 700K/850K（可动态配置）或 70~92 轮时通过 `HANDOFF.md` 无缝开新会话接续。
-  - **Gemini 专属 1M 大上下文与高深度思考内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的 1M 协同准则（依托 1M 充裕上下文并行批量读全相关源码、调用方、类型定义与既有测试，避免碎片化按行零星试探浪费轮数；深度推演跨文件契约与边界后再成块联动落改；保留编译/测试/日志去噪以维持高信噪比），匹配 `70~92` 轮交接与 `100 轮 / 100 次调用` 上限（非 Gemini 模型零影响）。
-  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，70~92 轮（100 轮 / 100 次调用上限）与 180K~225K 交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。
+  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false`，插件自动注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），<!-- cloud-rules:agents-gemini-ctx -->上下文上限为 **1M**（`800K` 提醒 / `850K` 硬停，GPT 默认 `400K` 并随云端规则热重载）；到达 800K/850K 或动态轮次上限时<!-- /cloud-rules:agents-gemini-ctx -->严格通过 `HANDOFF.md` 无缝开新会话接续。
+  - **Gemini 专属 1M 大上下文与高深度思考内置提示词**：插件内置推荐开发者指令仅对 Gemini/Neon 模型自动追加自适应项目的 1M 协同准则（依托 1M 充裕上下文并行批量读全相关源码、调用方、类型定义与既有测试，避免碎片化按行零星试探浪费轮数；深度推演跨文件契约与边界后再成块联动落改；保留编译/测试/日志去噪以维持高信噪比），动态对齐云端规则水位（非 Gemini 模型零影响）。
+  - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 任务同样强制遵守**跑满轮次要求**（`user_turns >= 2` 且 `assistant_turns >= 21` 硬保底，以及云端动态规则交接闭环）；**降智检测暂不加入 Gemini / Neon 模型**（`detector: "disabled"`，不触发 `top_p` 或 `shadow_no_top_p` 判定）。

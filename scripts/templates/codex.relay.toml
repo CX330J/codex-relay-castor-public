@@ -2,6 +2,8 @@
 model_provider = "relay"
 model = "gpt-6.3-astra"
 review_model = "gpt-6.3-astra"
+model_context_window = 400000
+model_auto_compact_token_limit = 999999
 approvals_reviewer = "user"
 approval_policy = "never"
 

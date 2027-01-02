@@ -166,7 +166,8 @@ class TestSandboxAndMcpProtocol(unittest.TestCase):
             out = json.loads(proc.stdout)
             md = out["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
             self.assertIn("Codex Relay Castor · 自动唤醒", md)
-            self.assertIn("用户 **2/2** · 助手 **26/100**", md)
+            self.assertIn("用户 **2/2** · 助手 **26/130**", md)
+            self.assertIn("92K/400K", md)
             self.assertIn("达标可验收", md)
 
 

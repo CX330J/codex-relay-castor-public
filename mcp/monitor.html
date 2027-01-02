@@ -377,16 +377,25 @@ function renderSnapshot(snap, opts = {}) {
   const syncEl = document.getElementById('syncTime');
   if (syncEl) syncEl.textContent = `更新于 ${formatLocalTime(new Date())}`;
 
-  renderTasks(snap.tasks || []);
+  renderTasks(snap.tasks || [], s);
   renderWorktrees(wt, s);
   if (!settingsRenderedOnce || opts.forceSettings || activeTab !== 'settings') {
-    renderSettings(s);
+    renderSettings(s, snap);
     settingsRenderedOnce = true;
   }
 }
 
-function renderTasks(tasks) {
+function renderTasks(tasks, settings) {
   const host = document.getElementById('panel-tasks');
+  const th = (settings && settings.thresholds) || {};
+  const maxTurns = Number(th.hard_max_turns || 130);
+  const steerTurns = Number(th.steer_handoff_turns || 104);
+  const intTurns = Number(th.hard_interrupt_turns || 120);
+  const maxCalls = Number(th.hard_max_calls || 140);
+  const maxCtx = Number(th.hard_max_context_tokens || 400000);
+  const maxCtxK = Math.round(maxCtx / 1000);
+  const steerCtxK = Math.round(Number(th.steer_context_tokens || 320000) / 1000);
+  const minA = Number(th.min_assistant_turns || 21);
   // Preserve active steer input drafts and focus across real-time refreshes
   const draftMap = new Map();
   const focusedId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith('steer-')
@@ -397,7 +406,7 @@ function renderTasks(tasks) {
   });
 
   if (!tasks.length) {
-    host.innerHTML = '<div class="card empty">暂无任务记录。调用 <code>relay_dispatch</code> 后将在此实时展示轮数、250K 上下文与交接链。</div>';
+    host.innerHTML = `<div class="card empty">暂无任务记录。调用 <code>relay_dispatch</code> 后将在此实时展示轮数、${maxCtxK}K 上下文与交接链。</div>`;
     return;
   }
   host.innerHTML = tasks.map(t => {
@@ -405,9 +414,9 @@ function renderTasks(tasks) {
     const [stLabel, stCls] = STATUS_ZH[effStatus] || [effStatus || '未知', ''];
     const u = t.user_turns || 0;
     const a = t.assistant_turns || 0;
-    const aPct = Math.min(100, a);
+    const aPct = Math.min(100, Math.round((a / Math.max(1, maxTurns)) * 100));
     const ctxK = Math.round((t.context_input_tokens || 0) / 1000);
-    const ctxPct = Math.min(100, Math.round(((t.context_input_tokens || 0) / 250000) * 100));
+    const ctxPct = Math.min(100, Math.round(((t.context_input_tokens || 0) / Math.max(1, maxCtx)) * 100));
     const cacheStr = typeof t.cache_hit_ratio === 'number' ? `缓存 ${Math.round(t.cache_hit_ratio * 100)}%` : '';
     const act = ACTION_ZH[t.recommended_action] || '';
     const pBadge = t.relay_active
@@ -448,11 +457,11 @@ function renderTasks(tasks) {
         </div>
         <div class="meters">
           <div>
-            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/100（保底 21 · 交接 70~92 · 100 次上限）</span><span>${aPct}%</span></div>
+            <div class="meter-head"><span>用户交互 ${u}/2 · 助手轮数 ${a}/${maxTurns}（保底 ${minA} · 交接 ${steerTurns}~${intTurns} · ${maxCalls} 次调用上限）</span><span>${aPct}%</span></div>
             <div class="bar"><span style="width:${aPct}%;background:${barColor(aPct)}"></span></div>
           </div>
           <div>
-            <div class="meter-head"><span>单次输入上下文 ${ctxK}K / 250K（交接 180K）</span><span>${ctxPct}%</span></div>
+            <div class="meter-head"><span>单次输入上下文 ${ctxK}K / ${maxCtxK}K（交接 ${steerCtxK}K）</span><span>${ctxPct}%</span></div>
             <div class="bar"><span style="width:${ctxPct}%;background:${barColor(ctxPct)}"></span></div>
           </div>
         </div>
@@ -532,11 +541,13 @@ function renderWorktrees(wt, settings) {
   host.innerHTML = html;
 }
 
-function renderSettings(s) {
+function renderSettings(s, snap) {
   const host = document.getElementById('panel-settings');
   const th = s.thresholds || {};
   const deg = s.degradation || {};
   const smtp = deg.smtp || {};
+  const cr = s.cloud_rules || {};
+  const crSt = (snap && snap.cloud_rules_status) || {};
   host.innerHTML = `
     <div class="card">
       <div class="grid-form">
@@ -623,15 +634,15 @@ function renderSettings(s) {
           <input id="set-sb-fallback" type="checkbox" ${s.sandbox_fallback_to_guarded_full_access !== false ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
-          <span>临时禁用 Codex 225K 自动压缩（防触发不支持上下文压缩 HTTP 400）</span>
-          <input id="set-no-compact" type="checkbox" ${s.disable_codex_auto_compact !== false ? 'checked' : ''} />
+          <span>全局禁用所有供应商上下文自动压缩（<code>compaction_mode=force_off</code>，统一走 <code>HANDOFF.md</code> 无缝交接）</span>
+          <input id="set-no-compact" type="checkbox" ${(s.disable_codex_auto_compact !== false && s.compaction_mode !== 'force_on') ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
           <span>硬性保底：自动确保 ≥2 轮用户交互且 &gt;20 轮助手轮次</span>
           <input id="set-min-turns" type="checkbox" ${s.auto_enforce_min_turns ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
-          <span>70~92 轮（100 轮 / 100 次上限） / 180K 上下文原地全自动跨段交接（零 Token 休眠）</span>
+          <span>${th.steer_handoff_turns || 104}~${th.hard_interrupt_turns || 120} 轮（80% 冗余 · 上限 ${th.hard_max_turns || 130} 轮 / ${th.hard_max_calls || 140} 次） / ${Math.round((th.steer_context_tokens || 320000) / 1000)}K 上下文原地全自动跨段交接（零 Token 休眠）</span>
           <input id="set-auto-handoff" type="checkbox" ${s.auto_handoff ? 'checked' : ''} />
         </div>
         <div class="toggle-row">
@@ -642,9 +653,50 @@ function renderSettings(s) {
 
       <div class="grid-form" style="margin-top:12px;">
         <div class="field"><label>最小助手轮数（&gt;20）</label><input id="th-min-a" type="number" class="input" value="${th.min_assistant_turns || 21}" /></div>
-        <div class="field"><label>原生 turn/steer 交接触发轮数</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 70}" /></div>
-        <div class="field"><label>原生 turn/interrupt 软停红线</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 92}" /></div>
-        <div class="field"><label>上下文交接预警 (tokens)</label><input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 180000}" /></div>
+        <div class="field"><label>原生 turn/steer 交接触发轮数（80% 冗余）</label><input id="th-steer-t" type="number" class="input" value="${th.steer_handoff_turns || 104}" /></div>
+        <div class="field"><label>原生 turn/interrupt 软停红线（92%）</label><input id="th-int-t" type="number" class="input" value="${th.hard_interrupt_turns || 120}" /></div>
+        <div class="field"><label>助手轮次硬上限</label><input id="th-max-t" type="number" class="input" value="${th.hard_max_turns || 130}" /></div>
+        <div class="field"><label>调用次数交接预警 / 硬上限</label>
+          <div style="display:flex;gap:8px;">
+            <input id="th-steer-c" type="number" class="input" value="${th.steer_handoff_calls || 112}" title="80% 安全冗余交接预警调用次数" />
+            <input id="th-max-c" type="number" class="input" value="${th.hard_max_calls || 140}" title="调用次数硬上限" />
+          </div>
+        </div>
+        <div class="field"><label>上下文交接预警 / 硬上限 (tokens)</label>
+          <div style="display:flex;gap:8px;">
+            <input id="th-steer-ctx" type="number" class="input" value="${th.steer_context_tokens || 320000}" title="80% 安全冗余上下文交接预警" />
+            <input id="th-max-ctx" type="number" class="input" value="${th.hard_max_context_tokens || 400000}" title="输入上下文硬上限" />
+          </div>
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+      <div class="row" style="margin-bottom:8px;">
+        <div>
+          <div style="font-weight:700;">☁️ 云端规则自动拉取与零重启热重载（配合 Muse 定时巡检）</div>
+          <div style="color:var(--muted);font-size:11px;margin-top:2px;">
+            当前版本：<code>${esc(crSt.active_revision || '未加载')}</code> · 来源：<code>${esc(crSt.active_source || '-')}</code> · 公告时间：<code>${esc(crSt.announced_at || '-')}</code> · 上次检查：<code>${esc(crSt.last_checked_at || '尚未同步')}</code>${crSt.last_status ? ` (${esc(crSt.last_status)})` : ''}
+          </div>
+          ${crSt.source_summary ? `<div style="color:var(--muted);font-size:11px;margin-top:2px;">摘要：${esc(crSt.source_summary)}</div>` : ''}
+          ${crSt.last_error ? `<div style="color:var(--danger);font-size:11px;margin-top:2px;">最近同步异常（已保留上次有效缓存）：${esc(crSt.last_error)}</div>` : ''}
+        </div>
+        <button class="btn" type="button" onclick="syncCloudRules()">立即拉取云端规则</button>
+      </div>
+      <div class="toggle-row">
+        <span>启用后台条件轮询（ETag / 304 零流量），检测到云端 <code>rules/cloud_rules.json</code> 更新后自动校验并热重载</span>
+        <input id="cr-enabled" type="checkbox" ${cr.enabled !== false ? 'checked' : ''} />
+      </div>
+      <div class="grid-form" style="margin-top:10px;">
+        <div class="field"><label>云端覆盖策略</label>
+          <select id="cr-mode">
+            <option value="overlay" ${(cr.apply_mode || 'overlay') === 'overlay' ? 'selected' : ''}>overlay（自动覆盖运行阈值，推荐）</option>
+            <option value="fallback_only" ${cr.apply_mode === 'fallback_only' ? 'selected' : ''}>fallback_only（仅作兜底）</option>
+            <option value="off" ${cr.apply_mode === 'off' ? 'selected' : ''}>off（仅同步不覆盖）</option>
+          </select>
+        </div>
+        <div class="field"><label>后台巡检周期 (秒，默认 300s = 5 分钟)</label><input id="cr-interval" type="number" min="60" max="86400" class="input" value="${cr.poll_interval_sec || 300}" /></div>
+        <div class="field"><label>云端规则 URL 列表（按顺序回退，每行一条）</label><textarea id="cr-urls" class="input" rows="2" style="resize:vertical;font-family:monospace;font-size:11px;">${esc((cr.urls || []).join('\n'))}</textarea></div>
+        <div class="field"><label>手动锁定字段（逗号分隔，不被云端覆盖，留空全部跟随云端）</label><input id="cr-pins" class="input" value="${esc((cr.pinned_fields || []).join(', '))}" placeholder="例如 thresholds.steer_handoff_turns" /></div>
       </div>
 
       <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
@@ -788,14 +840,26 @@ function collectSettingsForm() {
     require_git_push_before_cleanup: document.getElementById('set-req-push').checked,
     sandbox_fallback_to_guarded_full_access: document.getElementById('set-sb-fallback').checked,
     disable_codex_auto_compact: document.getElementById('set-no-compact').checked,
+    compaction_mode: document.getElementById('set-no-compact').checked ? 'force_off' : 'adaptive',
     auto_enforce_min_turns: document.getElementById('set-min-turns').checked,
     auto_handoff: document.getElementById('set-auto-handoff').checked,
     live_turn_guard: document.getElementById('set-live-guard').checked,
     thresholds: {
       min_assistant_turns: Number(document.getElementById('th-min-a').value) || 21,
-      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 70,
-      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 92,
-      steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 180000
+      steer_handoff_turns: Number(document.getElementById('th-steer-t').value) || 104,
+      hard_interrupt_turns: Number(document.getElementById('th-int-t').value) || 120,
+      hard_max_turns: Number(document.getElementById('th-max-t').value) || 130,
+      steer_handoff_calls: Number(document.getElementById('th-steer-c').value) || 112,
+      hard_max_calls: Number(document.getElementById('th-max-c').value) || 140,
+      steer_context_tokens: Number(document.getElementById('th-steer-ctx').value) || 320000,
+      hard_max_context_tokens: Number(document.getElementById('th-max-ctx').value) || 400000
+    },
+    cloud_rules: {
+      enabled: document.getElementById('cr-enabled').checked,
+      apply_mode: document.getElementById('cr-mode').value,
+      poll_interval_sec: Number(document.getElementById('cr-interval').value) || 300,
+      urls: document.getElementById('cr-urls').value.split(/[\r\n,]+/).map(s => s.trim()).filter(Boolean),
+      pinned_fields: document.getElementById('cr-pins').value.split(/[,，]/).map(s => s.trim()).filter(Boolean)
     },
     degradation: {
       enabled: document.getElementById('deg-enabled').checked,
@@ -828,6 +892,19 @@ async function saveSettings() {
     showToast('配置已保存并立即生效');
     refreshAll({ manual: true });
   } catch (e) { showToast(`保存失败：${e.message}`); }
+}
+
+async function syncCloudRules() {
+  try {
+    const res = await callTool('relay_settings', { sync_cloud_rules: true });
+    const st = res?.structuredContent?.cloud_rules_sync || {};
+    if (st.ok) {
+      showToast(st.changed ? `已热重载云端规则 ${st.active_revision || ''}` : `已是最新规则（${st.active_revision || st.status || 'ok'}）`);
+    } else {
+      showToast(`云端同步失败：${st.error || '网络或校验异常'}`);
+    }
+    refreshAll({ manual: true });
+  } catch (e) { showToast(`同步失败：${e.message}`); }
 }
 
 async function testSmtp() {

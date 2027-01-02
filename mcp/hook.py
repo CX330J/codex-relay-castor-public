@@ -73,10 +73,12 @@ def format_wakeup_markdown(task_id: str, meta: Dict[str, Any]) -> str:
             tp_str = f" | top_p={deg.get('min_top_p')}"
         kw = pstate.get("matched_keyword") or "relay"
         seg = int(pstate.get("chain_segment") or 1)
+        max_turns = int(((pstate.get("thresholds") or {}).get("hard_max_turns")) or 130)
+        max_ctx_k = int(((pstate.get("thresholds") or {}).get("hard_max_context_tokens")) or 400000) // 1000
         return (
             f"> **[Codex Relay Castor · 自动唤醒]** `{task_id}`（{status} · 第 {seg} 段 · 命中 `{kw}`） | "
-            f"`{model}` (`{effort}`) | 用户 **{u}/2** · 助手 **{a}/100** | "
-            f"上下文 **{ctx_k}K/250K ({ctx_pct}%)**{cache_str}{tp_str} | {dur_str} | 下一步：**{action}**"
+            f"`{model}` (`{effort}`) | 用户 **{u}/2** · 助手 **{a}/{max_turns}** | "
+            f"上下文 **{ctx_k}K/{max_ctx_k}K ({ctx_pct}%)**{cache_str}{tp_str} | {dur_str} | 下一步：**{action}**"
         )
 
     return f"> **[Codex Relay Castor · 自动唤醒]** `{task_id}`（{status} · 原生透传） | `{model}` (`{effort}`) | {dur_str}"

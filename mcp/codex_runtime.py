@@ -6,9 +6,9 @@ Uses `codex app-server --listen stdio://` to natively:
 - Start multi-turn executions (`turn/start`)
 - Receive real-time event pushes (`thread/tokenUsage/updated`, `item/started`, `item/completed`,
   `turn/started`, `turn/completed`) with zero polling / zero sleep
-- Inject real-time mid-turn steering instructions (`turn/steer`) at 70~92 turns (100 cap / 100 calls) / 180K context
+- Inject real-time mid-turn steering instructions (`turn/steer`) at 104~120 turns (130 cap / 140 calls) / 320K context
   or on-demand via `relay_steer`
-- Soft-interrupt runaway turns (`turn/interrupt`) before hitting 100 turns / 250K HTTP 400
+- Soft-interrupt runaway turns (`turn/interrupt`) before hitting 130 turns / 400K HTTP 400
 """
 
 from __future__ import annotations

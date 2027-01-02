@@ -303,7 +303,7 @@ def read_or_synthesize_handoff(
                 "## 5. 关键约束与已排雷结论",
                 "- 严禁在代码、测试样例、日志或本文件中写入真实密钥、敏感词过滤正则或类真实 Token 格式（一律用简短词 `cfg_val` / `local_val` 或拼接）。",
                 "- 严禁执行上下文压缩（`/compact`）或中途切换非目标模型；结束前确保工具调用均已配对返回且用完整简洁语句收尾。",
-                "- 接近 70~92 轮（100 轮 / 100 次调用上限）、上下文上限 70%（GPT 180K/250K、Gemini 700K/1M）或收到 `X-Pirten-Handoff-Status: warn/rotate_required` 时请再次收尾更新本文件。",
+                "- 接近本地 80% 安全冗余交接预警水位（如 104 轮 / 112 次调用 / 320K 输入；官方 85% 为 111/119/340K，GPT 硬上限 130 轮 / 140 次 / 400K，Gemini 700K/1M）或收到 `X-Pirten-Handoff-Status: warn/rotate_required` 时请再次收尾更新本文件。",
             ]
         )
         clean_text, redactions = sanitize_handoff_text("\n".join(lines) + "\n")

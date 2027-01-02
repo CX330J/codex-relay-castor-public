@@ -46,11 +46,12 @@ DEFAULT_MODULE_ORDER: Tuple[str, ...] = (
     "castor_platform",
     "windows_process",
     "node_gate",
+    "relay_guards",
+    "cloud_rules",
     "telemetry",
     "smtp_notifier",
     "top_p_monitor",
     "worktree_manager",
-    "relay_guards",
     "sandbox_runner",
     "codex_runtime",
     "opencode_runtime",
@@ -78,6 +79,8 @@ def ensure_shared_state() -> types.ModuleType:
     mod.STARTUP_SEMAPHORE = threading.BoundedSemaphore(4)
     mod.PROXY_REGISTRY_LOCK = threading.Lock()
     mod.PROXY_REGISTRY = {}
+    mod.CLOUD_RULES_POLLER_LOCK = threading.Lock()
+    mod.CLOUD_RULES_POLLER = {"thread": None, "stop": threading.Event(), "state_root": None}
     mod.UI_STATE = {"client_supports_ui": False, "client_log_level": None}
     mod.RELOAD_META = {
         "bootstrap_active": True,

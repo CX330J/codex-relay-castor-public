@@ -141,7 +141,7 @@ class TestRelayEngine(unittest.TestCase):
         self.assertNotIn("补齐本段第", prompt)
         self.assertNotIn("还需至少", prompt)
 
-    def test_recommended_builtin_prompts_adapt_per_task_and_avoid_static_templates(self) -> None:
+    def test_s_tier_builtin_prompts_adapt_per_task_and_avoid_static_templates(self) -> None:
         from relay_engine import (
             build_golden_turn2_handoff_prompt,
             build_handoff_opening_prompt,
@@ -192,6 +192,7 @@ class TestRelayEngine(unittest.TestCase):
             self.assertIn("entry/src/main/ets/pages/AlbumGrid.ets", dev_ui)
             for dev in (dev_bug, dev_ui):
                 self.assertIn("HANDOFF.md", dev)
+                self.assertNotIn("S 档标准", dev)
                 self.assertNotIn("Authorization", dev)
                 self.assertNotIn("access_token", dev)
 
@@ -304,11 +305,11 @@ class TestRelayEngine(unittest.TestCase):
         self.assertFalse(ps1["compliance"]["meets_min_assistant_turns"])
         self.assertEqual(cont1["recommended_action"], "resume_same_session")
 
-        # Hit 92 turns -> resume_blocked & handoff_new_session
+        # Hit 124 turns redline -> resume_blocked & handoff_new_session
         ps2, cont2 = evaluate_session_state(
             provider_info=p_info,
             settings=settings,
-            metrics={"user_turns": 2, "assistant_turns": 93, "context_input_tokens": 195000},
+            metrics={"user_turns": 2, "assistant_turns": 125, "context_input_tokens": 345000},
             report={"status": "partial", "open_issues": ["more tests"]},
             status="completed",
             error_text="",
@@ -326,11 +327,11 @@ class TestRelayEngine(unittest.TestCase):
         self.assertEqual(cont2["next_tool"], "relay_dispatch")
         self.assertEqual(cont2["next_call_params"]["reuse_worktree_from"], "t2")
 
-        # Cleanly completed at 70 turns with informational open_issues and empty next_steps -> ready_for_accept (no wasteful handoff)
+        # Cleanly completed at 104 turns with informational open_issues and empty next_steps -> ready_for_accept (no wasteful handoff)
         ps3, cont3 = evaluate_session_state(
             provider_info=p_info,
             settings=settings,
-            metrics={"user_turns": 2, "assistant_turns": 70, "context_input_tokens": 144000},
+            metrics={"user_turns": 2, "assistant_turns": 104, "context_input_tokens": 144000},
             report={"status": "completed", "open_issues": ["实体手机未连接"], "next_steps": []},
             status="completed",
             error_text="",
@@ -472,10 +473,10 @@ class TestRelayEngine(unittest.TestCase):
             for dev in (gem_py, gem_hm):
                 self.assertIn("并行", dev)
                 self.assertIn("思考深度", dev)
-                self.assertIn("250K", dev)
+                self.assertIn("400K", dev)
                 self.assertIn("/compact", dev)
                 self.assertIn("HANDOFF.md", dev)
-                for forbidden in ("降档", "降智", "top_p", "Authorization", "access_token"):
+                for forbidden in ("降档", "S 档标准", "降智", "top_p", "Authorization", "access_token"):
                     self.assertNotIn(forbidden, dev)
 
         # Follow-up & handoff opening prompts also add concise Gemini-only reminder

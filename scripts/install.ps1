@@ -72,19 +72,25 @@ Write-Host "源目录  ：$SourceRoot"
 Write-Host "安装目标：$TargetDir"
 Write-Host ""
 
-# Default values (match current steady-state limits; dynamically adjustable later)
+# Default values (match current cloud rules with 80% safety buffer; auto-synced & dynamically adjustable)
+# cloud-rules-block:ps1-defaults
 $cliMode = "both"
-$contextWindow = 250000
-$steerCtx = 180000
-$hardIntCtx = 225000
-$ocSteerCtx = 170000
-$ocHardIntCtx = 210000
+$contextWindow = 400000
+$steerCtx = 320000
+$hardIntCtx = 368000
+$ocContextWindow = 1000000
+$ocSteerCtx = 800000
+$ocHardIntCtx = 850000
 $minUserTurns = 2
 $minAssistantTurns = 21
-$steerTurns = 80
-$hardIntTurns = 92
-$hardMaxTurns = 100
-$compactionMode = "adaptive"
+$steerTurns = 104
+$hardIntTurns = 120
+$hardMaxTurns = 130
+$steerCalls = 112
+$hardIntCalls = 129
+$hardMaxCalls = 140
+$compactionMode = "force_off"
+# /cloud-rules-block:ps1-defaults
 $requirePush = $true
 $customRequirements = ""
 
@@ -95,9 +101,9 @@ if (-not $NonInteractive) {
     if ($cliModeRaw.ToLowerInvariant() -in @("codex", "opencode", "both")) { $cliMode = $cliModeRaw.ToLowerInvariant() }
 
     $StateDir = Prompt-WithDefault "2) 状态、工作树与日志目录" $StateDir
-    $contextWindow = Prompt-IntWithDefault "3) 默认上下文窗口上限（tokens，如 250000 即 250K）" $contextWindow 16000
-    $steerCtx = Prompt-IntWithDefault "4) Codex 软提醒交接水位（tokens）" $steerCtx 8000
-    $hardIntCtx = Prompt-IntWithDefault "5) Codex 硬停交接水位（tokens）" $hardIntCtx 8000
+    $contextWindow = Prompt-IntWithDefault "3) 默认上下文窗口上限（tokens，如 400000 即 400K）" $contextWindow 16000
+    $steerCtx = Prompt-IntWithDefault "4) Codex 软提醒交接水位（tokens，80% 安全冗余）" $steerCtx 8000
+    $hardIntCtx = Prompt-IntWithDefault "5) Codex 硬停交接水位（tokens，92% 红线）" $hardIntCtx 8000
 
     if ($cliMode -in @("opencode", "both")) {
         $ocSteerCtx = Prompt-IntWithDefault "6) OpenCode/Gemini 软提醒水位（tokens）" $ocSteerCtx 8000
@@ -226,10 +232,23 @@ $settingsObj = @{
         "steer_handoff_turns"           = $steerTurns
         "hard_interrupt_turns"          = $hardIntTurns
         "hard_max_turns"                = $hardMaxTurns
+        "steer_handoff_calls"           = $steerCalls
+        "hard_interrupt_calls"          = $hardIntCalls
+        "hard_max_calls"                = $hardMaxCalls
         "steer_context_tokens"          = $steerCtx
         "hard_interrupt_context_tokens" = $hardIntCtx
         "hard_max_context_tokens"       = $contextWindow
         "max_min_turn_followups"        = 4
+    }
+    "cloud_rules"                     = @{
+        "enabled"           = $true
+        "apply_mode"        = "overlay"
+        "poll_interval_sec" = 300
+        "timeout_sec"       = 8
+        "urls"              = @(
+            "https://raw.githubusercontent.com/CX330J/codex-relay-castor-public/main/rules/cloud_rules.json",
+            "https://cdn.jsdelivr.net/gh/CX330J/codex-relay-castor-public@main/rules/cloud_rules.json"
+        )
     }
     "provider_compaction_profiles"    = @{
         "relay_strict" = @{
@@ -237,16 +256,22 @@ $settingsObj = @{
             "context_window"                = $contextWindow
             "steer_context_tokens"          = $steerCtx
             "hard_interrupt_context_tokens" = $hardIntCtx
+            "steer_handoff_turns"           = $steerTurns
+            "hard_interrupt_turns"          = $hardIntTurns
+            "hard_max_turns"                = $hardMaxTurns
+            "steer_handoff_calls"           = $steerCalls
+            "hard_interrupt_calls"          = $hardIntCalls
+            "hard_max_calls"                = $hardMaxCalls
         }
         "gemini"       = @{
             "supports_compaction"           = $false
-            "context_window"                = $contextWindow
+            "context_window"                = $ocContextWindow
             "steer_context_tokens"          = $ocSteerCtx
             "hard_interrupt_context_tokens" = $ocHardIntCtx
         }
         "neon"         = @{
             "supports_compaction"           = $false
-            "context_window"                = $contextWindow
+            "context_window"                = $ocContextWindow
             "steer_context_tokens"          = $ocSteerCtx
             "hard_interrupt_context_tokens" = $ocHardIntCtx
         }

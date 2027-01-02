@@ -95,7 +95,17 @@ class TestClosedLoopE2E(unittest.TestCase):
         os.environ["MOCK_SCENARIO"] = "redline_92_interrupt"
         os.environ["MOCK_PROVIDER"] = "relay"
         os.environ["MOCK_BASE_URL"] = "https://api.relay.example/v1"
-        telemetry.save_settings(self.state_root, {"auto_handoff": False})
+        telemetry.save_settings(
+            self.state_root,
+            {
+                "auto_handoff": False,
+                "thresholds": {
+                    "steer_handoff_turns": 70,
+                    "hard_interrupt_turns": 92,
+                    "hard_max_turns": 100,
+                },
+            },
+        )
 
         payload, is_err = server.handle_relay_dispatch(
             req_id=3,

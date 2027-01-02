@@ -32,10 +32,12 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from castor_platform import file_lock, replace_file
 from telemetry import atomic_output, state_transaction
 
 MAX_SESSION_WATERMARKS = 4096
 MAX_DEGRADED_KEYS = 2048
+MAX_TOP_P_TELEMETRY_BYTES = 20 * 1024 * 1024  # Auto-rotate top_p_telemetry.jsonl at 20 MB (keep .1 backup)
 
 SIDE_BUFFER_LIMIT = 65536
 REQ_SCAN_EDGE_BYTES = 8192
@@ -617,24 +619,40 @@ class PassiveTopPProxy:
         if resp_headers:
             record["resp_headers"] = resp_headers
 
-        # Write redacted JSONL telemetry
+        # Write redacted JSONL telemetry under a dedicated lock (decoupled from .telemetry.lock)
+        # with automatic 20 MB size-capped rotation so disk usage never grows unbounded.
         try:
             self.state_root.mkdir(parents=True, exist_ok=True)
             tel_path = self.state_root / "top_p_telemetry.jsonl"
-            with state_transaction(self.state_root):
+            with file_lock(self.state_root / ".top_p_telemetry.lock"):
+                try:
+                    if tel_path.is_file() and tel_path.stat().st_size >= MAX_TOP_P_TELEMETRY_BYTES:
+                        replace_file(tel_path, self.state_root / "top_p_telemetry.jsonl.1")
+                except OSError:
+                    pass
                 with tel_path.open("a", encoding="utf-8", newline="\n") as fh:
                     fh.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
         except OSError:
             pass
 
-        # Passively track actual upstream route (from local gateway response headers) and
+        # Passively track actual upstream route (from local gateway response headers),
+        # real upstream API call count (HTTP /responses + WS response.created), and
         # native `/responses/compact` outcomes strictly in local memory (+ local auto-learn cache).
         observed_provider = extract_observed_provider(resp_headers, extracted, req_meta)
         gw_handoff_raw = str((resp_headers or {}).get("x-pirten-handoff-status") or "").strip().lower()
         gw_handoff_status = gw_handoff_raw if gw_handoff_raw in ("warn", "rotate_required") else None
-        is_compact_path = safe_path.rstrip("/").endswith("/responses/compact")
+        clean_p = safe_path.rstrip("/").lower()
+        is_compact_path = clean_p.endswith("/responses/compact")
+        ev_type_obs = str(extracted.get("event_type") or "")
+        is_counted_api_call = (
+            (not is_compact_path)
+            and (
+                (transport == "ws" and ev_type_obs == "response.created")
+                or (transport != "ws" and (clean_p.endswith("/responses") or clean_p.endswith("/chat/completions")))
+            )
+        )
         learned_to_persist: Optional[Tuple[str, bool, int]] = None
-        if task_id and (observed_provider or is_compact_path or gw_handoff_status):
+        if task_id and (observed_provider or is_compact_path or gw_handoff_status or is_counted_api_call):
             with self._lock:
                 cinfo = self._task_compaction.setdefault(
                     task_id,
@@ -644,9 +662,12 @@ class PassiveTopPProxy:
                         "compaction_count": 0,
                         "last_compact_status": None,
                         "handoff_status": None,
+                        "api_calls": 0,
                         "last_updated_at": None,
                     },
                 )
+                if is_counted_api_call:
+                    cinfo["api_calls"] = int(cinfo.get("api_calls") or 0) + 1
                 if observed_provider:
                     cinfo["provider"] = observed_provider
                 if gw_handoff_status:
@@ -836,6 +857,7 @@ class PassiveTopPProxy:
             "compaction_count": int(info.get("compaction_count") or 0),
             "last_compact_status": info.get("last_compact_status"),
             "handoff_status": info.get("handoff_status"),
+            "api_calls": int(info.get("api_calls") or 0),
             "last_updated_at": info.get("last_updated_at"),
         }
 

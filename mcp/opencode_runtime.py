@@ -120,9 +120,14 @@ class OpenCodeAppServerClient:
         job_cpu_rate_percent: int = 0,
         disable_auto_compact: bool = False,
         lock_thinking_variant: bool = True,
+        model_name: Optional[str] = None,
+        context_window: Optional[int] = None,
     ) -> None:
         self.opencode_bin = opencode_bin or find_opencode()
         self.lock_thinking_variant = bool(lock_thinking_variant)
+        self.configured_context_window: Optional[int] = (
+            int(context_window) if isinstance(context_window, int) and context_window > 0 else None
+        )
         if not command_override and not self.opencode_bin:
             raise RuntimeError("未找到本机 opencode 可执行文件，请检查 PATH 或设置 OPENCODE_BIN。")
         if command_override:
@@ -134,22 +139,50 @@ class OpenCodeAppServerClient:
         # (never mutates user's opencode.json):
         # 1) Disable external MCPs so incompatible MCP schemas don't trigger Gemini 400 or bloat tokens.
         # 2) Disable OpenCode's internal tool-less auto-compaction for non-compacting providers (e.g. *gemini*/*neon*)
-        #    so the relay 180K/225K HANDOFF.md closed loop takes over cleanly.
+        #    so the relay HANDOFF.md closed loop takes over cleanly.
+        # 3) Dynamically inject the active model's adaptive `limit.context` (from cloud_rules / settings)
+        #    preserving existing `limit.output`, so stale opencode.json context limits never throttle new tasks.
         if not command_override and "OPENCODE_CONFIG_CONTENT" not in self.env:
             override_obj: Dict[str, Any] = {}
             if disable_auto_compact:
                 override_obj["compaction"] = {"auto": False, "prune": False}
+            loaded_user_cfg: Dict[str, Any] = {}
             try:
                 user_oc_cfg = Path.home() / ".config" / "opencode" / "opencode.json"
                 if user_oc_cfg.is_file():
-                    loaded = json.loads(user_oc_cfg.read_text(encoding="utf-8", errors="replace"))
-                    mcps = loaded.get("mcp") if isinstance(loaded, dict) else None
+                    raw_loaded = json.loads(user_oc_cfg.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(raw_loaded, dict):
+                        loaded_user_cfg = raw_loaded
+                    mcps = loaded_user_cfg.get("mcp")
                     if isinstance(mcps, dict) and mcps:
                         disable_map = {str(k): {"enabled": False} for k in mcps.keys() if isinstance(k, str)}
                         if disable_map:
                             override_obj["mcp"] = disable_map
             except Exception:
                 pass
+            if self.configured_context_window and model_name:
+                parsed_model = split_opencode_model(model_name)
+                prov_id = parsed_model.get("providerID") if isinstance(parsed_model, dict) else None
+                mod_id = parsed_model.get("modelID") if isinstance(parsed_model, dict) else None
+                if prov_id and mod_id:
+                    existing_limit = (
+                        (((loaded_user_cfg.get("provider") or {}).get(prov_id) or {}).get("models") or {})
+                        .get(mod_id, {})
+                        .get("limit")
+                    )
+                    limit_obj: Dict[str, Any] = dict(existing_limit) if isinstance(existing_limit, dict) else {}
+                    limit_obj["context"] = self.configured_context_window
+                    if "output" not in limit_obj:
+                        limit_obj["output"] = 65536
+                    override_obj["provider"] = {
+                        prov_id: {
+                            "models": {
+                                mod_id: {
+                                    "limit": limit_obj,
+                                }
+                            }
+                        }
+                    }
             if override_obj:
                 self.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(override_obj, ensure_ascii=False)
         self.cwd = cwd
@@ -434,8 +467,9 @@ class OpenCodeAppServerClient:
         cancel_event: Optional[threading.Event] = None,
         active_turn_holder: Optional[Dict[str, Optional[str]]] = None,
         moderation_stall_timeout_sec: float = 120.0,
+        interrupt_tool_grace_sec: float = 25.0,
     ) -> TurnResult:
-        _ = (service_tier, approval_policy, approvals_reviewer, output_schema, moderation_stall_timeout_sec)
+        _ = (service_tier, approval_policy, approvals_reviewer, output_schema, moderation_stall_timeout_sec, interrupt_tool_grace_sec)
         started = time.monotonic()
         turn_id = f"oc-turn-{int(time.time() * 1000)}"
         result = TurnResult(thread_id=thread_id, turn_id=turn_id, status="failed")
