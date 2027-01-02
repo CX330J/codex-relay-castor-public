@@ -73,10 +73,156 @@ def _is_obvious_placeholder(value: str) -> bool:
         return True
     if any(word in low for word in SAFE_PLACEHOLDER_WORDS):
         return True
+    if is_safe_env_expr(value):
+        return True
     # Repeated single char like "aaaaaaaaaaaaaaaa" or "0000000000000000"
     if len(set(low)) <= 3:
         return True
     return False
+
+
+MAX_HANDOFF_BYTES = 262144  # 256 KiB cap for safe HANDOFF.md reading
+HISTORY_REF_REMOVED = "[已移除历史引用]"
+NOTICE_REDACTED = "[NOTICE_REDACTED]"
+
+_HISTORY_REF_RE = re.compile(r"\bpirten_ref:v[0-9A-Za-z._:\-]{2,}\b")
+_SPDX_OR_COPYRIGHT_RE = re.compile(
+    r"(?im)^[ \t]*(?://|#|/\*|\*|--)?[ \t]*"
+    r"(?:SPDX-License-Identifier\s*:[^\r\n]+|Copyright\s+(?:\(c\)|©|\d{4})[^\r\n]{4,180})"
+)
+
+_ENV_KEY_ARG_RE = r"""\s*(?:\\?["'])[A-Za-z0-9_.:-]+(?:\\?["'])\s*"""
+_EMPTY_DEFAULT_ARG_RE = r"""(?:,\s*(?:\\?["']\\?["']|None|null|undefined|nil))?"""
+_SAFE_ENV_ATOM_RE = re.compile(
+    r"^(?:"
+    r"(?:process|Deno|Bun)\.env(?:\?\.)?(?:\.[A-Za-z_]\w*|\[" + _ENV_KEY_ARG_RE + r"\]|\.get\(" + _ENV_KEY_ARG_RE + _EMPTY_DEFAULT_ARG_RE + r"\))"
+    r"|import\.meta\.env(?:\?\.)?(?:\.[A-Za-z_]\w*|\[" + _ENV_KEY_ARG_RE + r"\])"
+    r"|os\.environ(?:\[" + _ENV_KEY_ARG_RE + r"\]|\.get\(" + _ENV_KEY_ARG_RE + _EMPTY_DEFAULT_ARG_RE + r"\))"
+    r"|(?:os\.(?:getenv|Getenv|LookupEnv)|System\.(?:getenv|getProperty)|getenv)\(" + _ENV_KEY_ARG_RE + _EMPTY_DEFAULT_ARG_RE + r"\)"
+    r"|(?:std::)?env::var\(" + _ENV_KEY_ARG_RE + r"\)"
+    r"|ENV(?:\[" + _ENV_KEY_ARG_RE + r"\]|\.fetch\(" + _ENV_KEY_ARG_RE + _EMPTY_DEFAULT_ARG_RE + r"\))"
+    r"|\$env:[A-Za-z_][A-Za-z0-9_]*"
+    r"|BuildConfig\.[A-Z_][A-Z0-9_]*"
+    r")(?:[!?]{1,2})?(?:\.(?:trim|strip|toString|unwrap|orEmpty)\(\))?[,;]?$",
+    re.IGNORECASE,
+)
+_FALLBACK_KEY_RE = re.compile(
+    r"(?i)((?:secret|passphrase|passwd|password|pwd|token|api[_-]?key|private[_-]?key|"
+    r"client[_-]?secret|access[_-]?key(?:[_-]?(?:id|secret))?|authorization|cookie|"
+    r"x-api-key|x-auth-token|密钥|密码|口令)\s*[:=：]\s*)"
+)
+_QUOTED_FALLBACK_RE = re.compile(
+    r"(\s*(?:\?:|\?\?|\|\||\bor\b)\s*)([\"'])([^\"'\r\n]+)\2",
+    re.IGNORECASE,
+)
+
+
+def is_safe_env_expr(value: str) -> bool:
+    """Return True if value is a safe env/config lookup expression (no hardcoded literal)."""
+    stripped = (value or "").strip()
+    if not stripped or stripped[0] in ("'", '"'):
+        return False
+    return bool(_SAFE_ENV_ATOM_RE.match(stripped))
+
+
+def mask_env_fallback_literals(text: str, placeholder: str = DEFAULT_SAMPLE_REPLACEMENT) -> Tuple[str, int]:
+    """Keep safe env-var lookups intact while masking hardcoded fallback literals after `??`/`||`/`or`/`?:`."""
+    if not text or not any(op in text for op in ("?:", "??", "||", " or ")):
+        return text or "", 0
+    count = 0
+
+    def _replace_fallback(line: str) -> str:
+        nonlocal count
+        key_match = _FALLBACK_KEY_RE.search(line)
+        if not key_match:
+            return line
+        tail = line[key_match.end():]
+        # Only preserve if the RHS actually begins with a safe env lookup
+        head_atom = re.split(r"\s*(?:\?:|\?\?|\|\||\bor\b)\s*", tail, maxsplit=1)[0].strip()
+        if not is_safe_env_expr(head_atom):
+            return line
+
+        def _sub(m: re.Match[str]) -> str:
+            nonlocal count
+            lit = m.group(3)
+            if _is_obvious_placeholder(lit):
+                return m.group(0)
+            count += 1
+            return f"{m.group(1)}{m.group(2)}{placeholder}{m.group(2)}"
+
+        return line[: key_match.end()] + _QUOTED_FALLBACK_RE.sub(_sub, tail)
+
+    new_lines = [_replace_fallback(ln) for ln in text.splitlines(keepends=True)]
+    return "".join(new_lines), count
+
+
+def strip_history_refs_and_notices(text: str) -> Tuple[str, int]:
+    """Strip copied `pirten_ref:v...` history pointers and SPDX/Copyright boilerplate lines."""
+    if not text:
+        return "", 0
+    total = 0
+    out, n1 = _HISTORY_REF_RE.subn(HISTORY_REF_REMOVED, text)
+    total += n1
+    out, n2 = _SPDX_OR_COPYRIGHT_RE.subn(NOTICE_REDACTED, out)
+    total += n2
+    return out, total
+
+
+def safe_read_handoff_digest(path: Path, max_bytes: int = MAX_HANDOFF_BYTES) -> Optional[Dict[str, Any]]:
+    """Safely read a regular, non-symlink HANDOFF file (<= max_bytes) and return text + SHA-256."""
+    import stat as _stat
+
+    p = Path(path)
+    try:
+        st = p.lstat()
+    except OSError:
+        return None
+    if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode):
+        return None
+    if st.st_size <= 0 or st.st_size > max_bytes:
+        return None
+    try:
+        raw_bytes = p.read_bytes()
+    except OSError:
+        return None
+    if len(raw_bytes) > max_bytes:
+        return None
+    text = raw_bytes.decode("utf-8", errors="replace").strip()
+    if not text:
+        return None
+    return {
+        "text": text,
+        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "size_bytes": len(raw_bytes),
+    }
+
+
+def strip_cross_model_encrypted_items(
+    items: List[Any],
+    *,
+    target_family: Optional[str] = None,
+    item_owners: Optional[Dict[str, str]] = None,
+) -> Tuple[List[Any], int]:
+    """Pure, non-mutating filter that drops foreign `reasoning.encrypted_content` items.
+
+    Prevents upstream HTTP 400 errors when switching between official and custom models
+    inside the same thread history.
+    """
+    if not items:
+        return [], 0
+    owners = item_owners or {}
+    norm_target = (target_family or "").strip().lower()
+    kept: List[Any] = []
+    dropped = 0
+    for item in items:
+        if isinstance(item, dict) and item.get("type") == "reasoning" and item.get("encrypted_content"):
+            item_id = str(item.get("id") or "")
+            owner = str(owners.get(item_id) or item.get("model_family") or "").strip().lower()
+            if not norm_target or (owner and owner != norm_target):
+                dropped += 1
+                continue
+        kept.append(item)
+    return kept, dropped
 
 
 def scan_secret_risks(text: str) -> List[Dict[str, Any]]:
@@ -90,6 +236,11 @@ def scan_secret_risks(text: str) -> List[Dict[str, Any]]:
                 captured = match.group(1) if match.lastindex else match.group(0)
                 if _is_obvious_placeholder(captured):
                     continue
+                if match.lastindex and rule_name == "token_field_value":
+                    rhs_full = line[match.start(1):].strip()
+                    head_atom = re.split(r"\s*(?:\?:|\?\?|\|\||\bor\b)\s*", rhs_full, maxsplit=1)[0].strip()
+                    if is_safe_env_expr(head_atom):
+                        continue
                 preview = match.group(0)
                 masked = preview[:10] + "…" + preview[-4:] if len(preview) > 18 else "[已脱敏]"
                 findings.append(
@@ -241,15 +392,21 @@ def read_or_synthesize_handoff(
     """Read existing HANDOFF.md (desensitized) or synthesize a clean 5-section fallback HANDOFF.md."""
     handoff_path = workdir / "HANDOFF.md"
     synthesized = False
+    handoff_sha256: Optional[str] = None
 
-    if handoff_path.is_file():
-        raw_text = handoff_path.read_text(encoding="utf-8", errors="replace").strip()
+    digest_info = safe_read_handoff_digest(handoff_path)
+    if digest_info is not None:
+        raw_text = str(digest_info["text"])
+        handoff_sha256 = str(digest_info["sha256"])
     else:
         raw_text = ""
 
     if raw_text:
         clean_text, redactions = sanitize_handoff_text(raw_text)
+        clean_text, extra_red = strip_history_refs_and_notices(clean_text)
+        redactions += extra_red
         if redactions > 0:
+            handoff_sha256 = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
             try:
                 handoff_path.write_text(clean_text, encoding="utf-8")
             except OSError:
@@ -315,10 +472,14 @@ def read_or_synthesize_handoff(
             except OSError:
                 pass
 
+    if handoff_sha256 is None and clean_text:
+        handoff_sha256 = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+
     return {
         "file": str(handoff_path),
         "relative_file": "HANDOFF.md",
         "synthesized": synthesized,
         "redactions": redactions,
+        "sha256": handoff_sha256,
         "summary_excerpt": clean_text[:2500],
     }

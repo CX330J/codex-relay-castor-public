@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Codex Relay Castor · 任务拓扑监控</title>
+  <style>
+    :root {
+      --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3;
+      --muted: #8b949e; --green: #3fb950; --blue: #58a6ff; --amber: #d29922;
+      --red: #f85149; --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border); background: #010409; position: sticky; top: 0; z-index: 10; }
+    h1 { font-size: 16px; margin: 0; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    input[type="search"] { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; min-width: 220px; }
+    button, label.toggle { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    button:hover { border-color: var(--blue); }
+    main { max-width: 1380px; margin: 0 auto; padding: 16px 20px 40px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+    .stat .k { font-size: 12px; color: var(--muted); }
+    .stat .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .chain { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .chain.running { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(88,166,255,0.2); }
+    .chain.degraded { border-color: var(--red); }
+    .chain-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .chain-id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; font-weight: 600; }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .badge.running { color: var(--blue); border-color: var(--blue); }
+    .badge.completed { color: var(--green); border-color: var(--green); }
+    .badge.degraded, .badge.failed { color: var(--red); border-color: var(--red); }
+    .badge.seg { color: var(--purple); border-color: var(--purple); }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .node { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 140px; font-size: 12px; }
+    .node.active { border-color: var(--blue); }
+    .arrow { color: var(--muted); font-size: 16px; }
+    .task-card { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 8px; }
+    .task-title { font-size: 13px; margin: 4px 0 6px; color: #c9d1d9; }
+    .bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+    .track { height: 7px; background: #21262d; border-radius: 999px; overflow: hidden; }
+    .fill { height: 100%; border-radius: 999px; background: var(--green); transition: width 0.2s; }
+    .fill.warn { background: var(--amber); }
+    .fill.danger { background: var(--red); }
+    .act { font-size: 12px; color: var(--muted); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .err { font-size: 12px; color: var(--red); margin-top: 4px; }
+    .empty { text-align: center; padding: 40px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Codex Relay Castor · 本地只读任务拓扑</h1>
+      <div class="sub" id="metaLine">正在加载状态…</div>
+    </div>
+    <div class="controls">
+      <input type="search" id="search" placeholder="搜索任务 ID / 模型 / 标题…" />
+      <label class="toggle"><input type="checkbox" id="onlyRunning" />仅看运行中</label>
+      <label class="toggle"><input type="checkbox" id="autoRefresh" checked />5 秒自动刷新</label>
+      <button id="refreshBtn" type="button">立即刷新</button>
+    </div>
+  </header>
+  <main>
+    <section class="stats" id="stats"></section>
+    <section id="chains"></section>
+  </main>
+  <script>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const pct = (v, max) => Math.max(0, Math.min(100, max > 0 ? (v / max) * 100 : 0));
+    const fillCls = (p) => (p >= 92 ? "danger" : p >= 80 ? "warn" : "");
+    let latest = null;
+
+    function renderBar(label, val, max, fmtVal, fmtMax) {
+      const p = pct(val, max);
+      return `<div><div class="bar-label"><span>${esc(label)}</span><span>${esc(fmtVal)} / ${esc(fmtMax)} (${p.toFixed(0)}%)</span></div><div class="track"><div class="fill ${fillCls(p)}" style="width:${p.toFixed(1)}%"></div></div></div>`;
+    }
+
+    function render() {
+      if (!latest) return;
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const onlyRun = document.getElementById("onlyRunning").checked;
+      const s = latest.summary || {};
+      const cr = latest.cloud_rules || {};
+      document.getElementById("metaLine").textContent = `只读视图 · 云端规则 ${cr.active_revision || "-"} (${cr.last_status || "-"}) · 更新时间 ${latest.generated_at || "-"}`;
+      document.getElementById("stats").innerHTML = `
+        <div class="stat"><div class="k">运行中</div><div class="v" style="color:var(--blue)">${s.running || 0}</div></div>
+        <div class="stat"><div class="k">已完成</div><div class="v" style="color:var(--green)">${s.completed || 0}</div></div>
+        <div class="stat"><div class="k">异常 / 失败</div><div class="v" style="color:var(--amber)">${s.failed || 0}</div></div>
+        <div class="stat"><div class="k">降智标记</div><div class="v" style="color:var(--red)">${s.degraded || 0}</div></div>
+        <div class="stat"><div class="k">云端规则版本</div><div class="v" style="font-size:15px;margin-top:9px">${esc(cr.active_revision || "bundled")}</div></div>
+      `;
+      const filtered = (latest.chains || []).filter((c) => {
+        if (onlyRun && !c.has_running) return false;
+        if (!q) return true;
+        return c.chain_id.toLowerCase().includes(q) || (c.members || []).some((m) =>
+          (m.task_id || "").toLowerCase().includes(q) || (m.title || "").toLowerCase().includes(q) || (m.model || "").toLowerCase().includes(q)
+        );
+      });
+      if (!filtered.length) {
+        document.getElementById("chains").innerHTML = `<div class="empty">没有匹配的任务链</div>`;
+        return;
+      }
+      document.getElementById("chains").innerHTML = filtered.map((c) => {
+        const cls = ["chain", c.has_running ? "running" : "", c.has_degraded ? "degraded" : ""].join(" ");
+        const members = c.members || [];
+        const active = members[members.length - 1] || {};
+        const segNodes = [];
+        (active.segments || []).forEach((sg) => {
+          segNodes.push(`<div class="node"><div><b>段 ${esc(sg.segment)}</b> (已交接)</div><div class="sub">${esc(sg.assistant_turns || 0)} 步 · ${Math.round((sg.context_input_tokens || 0)/1000)}K</div></div>`);
+        });
+        segNodes.push(`<div class="node ${active.status === "running" ? "active" : ""}"><div><b>段 ${esc(active.chain_segment || 1)}</b> (${esc(active.status)})</div><div class="sub">${esc(active.assistant_turns || 0)} 步 · ${Math.round((active.context_input_tokens || 0)/1000)}K</div></div>`);
+        const cards = members.map((t) => {
+          const ctxK = Math.round((t.context_input_tokens || 0) / 1000);
+          const maxK = Math.round((t.context_limit || 400000) / 1000);
+          const linkTag = t.review_source_task_id ? `<span class="badge degraded">重开自 ${esc(t.review_source_task_id)}</span>` : (t.parent_task_id ? `<span class="badge">父任务 ${esc(t.parent_task_id)}</span>` : "");
+          return `<div class="task-card">
+            <div class="badges">
+              <span class="badge ${esc(t.status)}">${esc(t.status)}</span>
+              <span class="badge seg">段 ${esc(t.chain_segment)}</span>
+              <span class="badge">${esc(t.backend)} · ${esc(t.model || "-")} ${esc(t.effort || "")}</span>
+              ${t.min_top_p != null ? `<span class="badge">top_p=${esc(t.min_top_p)}</span>` : ""}
+              ${t.degraded ? `<span class="badge degraded">疑似降智</span>` : ""}
+              ${linkTag}
+            </div>
+            <div class="task-title">${esc(t.task_id)} — ${esc(t.title)}</div>
+            <div class="bars">
+              ${renderBar("助手步数 (A)", t.assistant_turns || 0, t.hard_max_turns || 130, t.assistant_turns || 0, t.hard_max_turns || 130)}
+              ${renderBar("调用计数 (tc)", t.tool_calls || 0, t.hard_max_calls || 140, t.tool_calls || 0, t.hard_max_calls || 140)}
+              ${renderBar("上下文 (Ctx)", ctxK, maxK, `${ctxK}K`, `${maxK}K`)}
+            </div>
+            ${t.current_activity ? `<div class="act">状态：${esc(t.current_activity)}</div>` : ""}
+            ${t.error_summary ? `<div class="err">错误：${esc(t.error_summary)}</div>` : ""}
+          </div>`;
+        }).join("");
+        return `<article class="${cls}">
+          <div class="chain-head">
+            <div class="chain-id">${esc(c.chain_id)}</div>
+            <div class="badges">${c.has_running ? '<span class="badge running">活跃置顶</span>' : '<span class="badge">已沉底</span>'}</div>
+          </div>
+          <div class="flow">${segNodes.join('<span class="arrow">→</span>')}</div>
+          ${cards}
+        </article>`;
+      }).join("");
+    }
+
+    async function load() {
+      try {
+        const res = await fetch("/api/state", { cache: "no-store" });
+        latest = await res.json();
+        render();
+      } catch (err) {
+        document.getElementById("metaLine").textContent = `加载失败：${err}`;
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", render);
+    document.getElementById("onlyRunning").addEventListener("change", render);
+    document.getElementById("refreshBtn").addEventListener("click", load);
+    load();
+    setInterval(() => {
+      if (document.getElementById("autoRefresh").checked) load();
+    }, 5000);
+  </script>
+</body>
+</html>

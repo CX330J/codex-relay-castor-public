@@ -36,8 +36,10 @@ def default_state_root() -> Path:
         if plugin_data and plugin_data.strip():
             return Path(plugin_data.strip()).expanduser().resolve()
     # Always prefer a single shared state root across AGY Desktop and AGY CLI so both
-    # monitor views display identical tasks, worktrees, alerts, and settings.
-    return (Path.home() / ".gemini" / "codex-relay-castor-public").resolve()
+    # monitor views display identical tasks, worktrees, degradation alerts, and settings.
+    if WINDOWS and Path("D:/castor-logs").is_dir():
+        return Path("D:/castor-logs/codex-relay-castor").resolve()
+    return (Path.home() / ".gemini" / "codex-relay-castor").resolve()
 
 
 def discover_legacy_state_roots(primary_root: Path) -> list[Path]:
@@ -61,12 +63,21 @@ def discover_legacy_state_roots(primary_root: Path) -> list[Path]:
     plugin_data = os.environ.get("PLUGIN_DATA")
     if plugin_data and plugin_data.strip():
         candidates.append(Path(plugin_data.strip()))
-    candidates.extend(
-        [
-            Path.home() / ".gemini" / "antigravity" / "plugin_data" / "codex-relay-castor-public",
-            Path.home() / ".gemini" / "cli" / "plugin_data" / "codex-relay-castor-public",
-        ]
-    )
+    if WINDOWS:
+        candidates.extend(
+            [
+                Path("D:/Antigravity/cli/config/plugin_data/codex-relay-castor"),
+                Path("D:/Antigravity/gemini/antigravity/plugin_data/codex-relay-castor"),
+                Path.home() / ".gemini" / "antigravity" / "plugin_data" / "codex-relay-castor",
+            ]
+        )
+    else:
+        candidates.extend(
+            [
+                Path.home() / ".gemini" / "antigravity" / "plugin_data" / "codex-relay-castor",
+                Path.home() / ".gemini" / "cli" / "plugin_data" / "codex-relay-castor",
+            ]
+        )
 
     seen = {os.path.normcase(str(primary_resolved))}
     found: list[Path] = []
@@ -268,6 +279,41 @@ def replace_file(source: Path, target: Path) -> None:
 
 def read_json_file(path: Path) -> Any:
     return json.loads(retry_file_access(Path(path).read_text, encoding="utf-8"))
+
+
+def atomic_write_json(path: Path, data: Any, *, indent: int = 2, retries: int = 5) -> None:
+    """Atomically write JSON with Windows PermissionError/sharing backoff retry."""
+    import tempfile
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+            handle.flush()
+        last_exc: Optional[BaseException] = None
+        for attempt in range(max(1, int(retries))):
+            try:
+                os.replace(tmp_path, target)
+                return
+            except OSError as exc:
+                last_exc = exc
+                winerror = getattr(exc, "winerror", None)
+                is_retryable = isinstance(exc, PermissionError) or winerror in (5, 32, 33) or exc.errno == errno.EACCES
+                if not is_retryable or attempt >= max(1, int(retries)) - 1:
+                    raise
+                time.sleep(0.04 * (2 ** attempt))
+        if last_exc is not None:
+            raise last_exc
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def pid_alive(pid: Any, job_name: Optional[str] = None) -> bool:
