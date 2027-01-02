@@ -75,20 +75,20 @@ Write-Host ""
 # Default values (match current cloud rules with 80% safety buffer; auto-synced & dynamically adjustable)
 # cloud-rules-block:ps1-defaults
 $cliMode = "both"
-$contextWindow = 400000
-$steerCtx = 320000
-$hardIntCtx = 368000
+$contextWindow = 250000
+$steerCtx = 200000
+$hardIntCtx = 230000
 $ocContextWindow = 1000000
 $ocSteerCtx = 800000
 $ocHardIntCtx = 850000
 $minUserTurns = 2
 $minAssistantTurns = 21
-$steerTurns = 104
-$hardIntTurns = 120
-$hardMaxTurns = 130
-$steerCalls = 112
-$hardIntCalls = 129
-$hardMaxCalls = 140
+$steerTurns = 80
+$hardIntTurns = 92
+$hardMaxTurns = 100
+$steerCalls = 80
+$hardIntCalls = 92
+$hardMaxCalls = 100
 $compactionMode = "force_off"
 # /cloud-rules-block:ps1-defaults
 $requirePush = $true

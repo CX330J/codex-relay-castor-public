@@ -1,37 +1,37 @@
 {
   "schema_version": 1,
-  "revision": "2027-01-02.5",
-  "updated_at": "2027-01-02T14:43:00+08:00",
-  "announced_at": "2027-01-02T08:50:00+08:00",
-  "source_summary": "官方置顶公告（08:50）：GPT 硬上限 130 助手轮 / 140 次调用 / 400K 输入；黄金加分区间 75-130 轮（+10%，每场一次，不刻意凑）；官方 85% 预警为 111 轮 / 119 次 / 340K，本地收紧至 80% 冗余水位 104 轮 / 112 次 / 320K（92% 软停红线 120 轮 / 129 次 / 368K），且全部供应商统一禁用原生上下文压缩。",
+  "revision": "2027-01-02.6",
+  "updated_at": "2027-01-02T16:55:00+08:00",
+  "announced_at": "2027-01-02T16:38:00+08:00",
+  "source_summary": "官方置顶公告（16:38）：GPT 单会话上限实验结束，回调至 100 助手轮 / 100 次调用 / 250K 输入；黄金加分区间 75-100 轮（+10%，每场一次，不刻意凑）；官方 85% 预警为 85 轮 / 85 次 / 212.5K，本地收紧至 80% 冗余水位 80 轮 / 80 次 / 200K（92% 软停红线 92 轮 / 92 次 / 230K），且全部供应商统一禁用原生上下文压缩。Gemini 不变：140 轮 / 140 次 / 1M，黄金 85-140 轮。",
   "thresholds": {
     "min_user_turns": 2,
     "min_assistant_turns": 21,
-    "steer_handoff_turns": 104,
-    "hard_interrupt_turns": 120,
-    "hard_max_turns": 130,
-    "steer_handoff_calls": 112,
-    "hard_interrupt_calls": 129,
-    "hard_max_calls": 140,
-    "steer_context_tokens": 320000,
-    "hard_interrupt_context_tokens": 368000,
-    "hard_max_context_tokens": 400000,
+    "steer_handoff_turns": 80,
+    "hard_interrupt_turns": 92,
+    "hard_max_turns": 100,
+    "steer_handoff_calls": 80,
+    "hard_interrupt_calls": 92,
+    "hard_max_calls": 100,
+    "steer_context_tokens": 200000,
+    "hard_interrupt_context_tokens": 230000,
+    "hard_max_context_tokens": 250000,
     "golden_bonus_min_turns": 75,
-    "golden_bonus_max_turns": 130,
+    "golden_bonus_max_turns": 100,
     "handoff_warn_ratio": 0.8
   },
   "provider_compaction_profiles": {
     "relay_strict": {
       "supports_compaction": false,
-      "context_window": 400000,
-      "steer_context_tokens": 320000,
-      "hard_interrupt_context_tokens": 368000,
-      "steer_handoff_turns": 104,
-      "hard_interrupt_turns": 120,
-      "hard_max_turns": 130,
-      "steer_handoff_calls": 112,
-      "hard_interrupt_calls": 129,
-      "hard_max_calls": 140
+      "context_window": 250000,
+      "steer_context_tokens": 200000,
+      "hard_interrupt_context_tokens": 230000,
+      "steer_handoff_turns": 80,
+      "hard_interrupt_turns": 92,
+      "hard_max_turns": 100,
+      "steer_handoff_calls": 80,
+      "hard_interrupt_calls": 92,
+      "hard_max_calls": 100
     },
     "relay_compat": {
       "supports_compaction": false,
@@ -53,10 +53,10 @@
     }
   },
   "prompt_rules": {
-    "golden_bonus_note": "黄金加分区间 75-130 轮（区间内 +10%，每场一次，不刻意凑轮数）",
+    "golden_bonus_note": "黄金加分区间 75-100 轮（区间内 +10%，每场一次，不刻意凑轮数）",
     "extra_notes": [
-      "本地交接预警按 80% 安全冗余执行：104 助手轮 / 112 次调用 / 320K 输入（官方 85% 预警为 111/119/340K，GPT 硬上限 130 轮 / 140 次 / 400K）。",
-      "黄金加分区间为 75-130 轮（每场一次 +10%），以真实工程质量为准，勿刻意凑轮。"
+      "本地交接预警按 80% 安全冗余执行：80 助手轮 / 80 次调用 / 200K 输入（官方 85% 预警为 85/85/212.5K，GPT 硬上限 100 轮 / 100 次 / 250K）。",
+      "黄金加分区间为 75-100 轮（每场一次 +10%），以真实工程质量为准，勿刻意凑轮。"
     ],
     "advisories": []
   }

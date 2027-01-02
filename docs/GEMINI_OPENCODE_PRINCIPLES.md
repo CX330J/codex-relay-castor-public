@@ -31,7 +31,7 @@ Antigravity / MCP 客户端
    - `relay_engine.classify_error()` 会将上游返回的“不支持纯聊天 / 无工具调用 / 仅支持带工具调用”归类为 `http_400_context_overflow`，避免误判为 429 限流或触发无效重试。
 4. **双底线、`X-Pirten-Handoff-Status` 预警头与 `HANDOFF.md` 交接闭环**：
    - OpenCode / Gemini 与 Codex 共享同一套编排约束：**用户交互 ≥ 2 轮** 且 **助手轮数 ≥ 21 轮** 硬保底（分档近 50 条去重窗口无短会话豁免，S 档需 ≥95% 且体现复杂多文件工程闭环）。
-   - <!-- cloud-rules:gemini-doc-handoff -->到达 800K/850K 上下文水位、动态交接轮次/调用水位（当前 GPT 按 80% 安全冗余预警 104 轮 / 112 次调用 / 320K，92% 红线 120/129/368K，硬上限 130 轮 / 140 次 / 400K，黄金加分区间 75–130 轮，随 `rules/cloud_rules.json` 自动热重载）<!-- /cloud-rules:gemini-doc-handoff -->或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，不执行 `/compact`，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
+   - <!-- cloud-rules:gemini-doc-handoff -->到达 800K/850K 上下文水位、动态交接轮次/调用水位（当前 GPT 按 80% 安全冗余预警 80 轮 / 80 次调用 / 200K，92% 红线 92/92/230K，硬上限 100 轮 / 100 次 / 250K，黄金加分区间 75–100 轮，随 `rules/cloud_rules.json` 自动热重载）<!-- /cloud-rules:gemini-doc-handoff -->或旁路代理被动捕获 `X-Pirten-Handoff-Status: warn / rotate_required` 时，不执行 `/compact`，先确保工具调用配对完整并完整收尾，再写入精简脱敏 6 段式 `HANDOFF.md`（含可复制验收开场白）原地复用 Worktree 接续。
    - Gemini 通道仅支持 OpenCode（共享 8 并发，繁忙优先续聊、S/A 优先，安全复核期间暂停 Gemini 调用）。
 5. **Gemini 专属 1M 大上下文与高深度思考提示词（非 Gemini 模型零影响）**：
    - `relay_engine.build_relay_developer_instructions()` 仅在 `is_gemini_model(model_name, backend)` 为真时追加自适应技术栈准则：

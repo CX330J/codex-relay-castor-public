@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "homepage": "https://github.com/CX330J/codex-relay-castor-public",
   "repository": "https://github.com/CX330J/codex-relay-castor-public",
-  "description": "面向 Antigravity 操控 Codex CLI（适配 0.180.0）与 OpenCode CLI（适配 1.19.6）的独立异步编排插件：零轮询自动唤醒、受管隔离工作树、云端动态规则自动拉取与零重启热重载（默认 80% 安全冗余交接预警 104 轮 / 112 次调用 / 320K 输入，92% 红线 120/129/368K，硬上限 130 轮 / 140 次 / 400K）、全局禁用原生压缩与进程级上下文自适应注入、中文监控面板与交互式安装向导。",
+  "description": "面向 Antigravity 操控 Codex CLI（适配 0.180.0）与 OpenCode CLI（适配 1.19.6）的独立异步编排插件：零轮询自动唤醒、受管隔离工作树、云端动态规则自动拉取与零重启热重载（默认 80% 安全冗余交接预警 80 轮 / 80 次调用 / 200K 输入，92% 红线 92/92/230K，硬上限 100 轮 / 100 次 / 250K）、全局禁用原生压缩与进程级上下文自适应注入、中文监控面板与交互式安装向导。",
   "logo": "assets/avatar.png",
   "suggestedPrompts": [
     "打开 Relay 监控面板，查看当前任务轮数、上下文水位、云端规则版本与工作树状态",

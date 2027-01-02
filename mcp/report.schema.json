@@ -11,7 +11,7 @@
         "blocked",
         "failed"
       ],
-      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 104-120 turns, 112-129 calls, or 320K-368K context with HANDOFF.md written."
+      "description": "Overall completion status of this round. Use 'handoff_ready' when wrapping up at 80-92 turns, 80-92 calls, or 200K-230K context with HANDOFF.md written."
     },
     "summary": {
       "type": "string",

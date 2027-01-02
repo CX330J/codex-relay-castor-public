@@ -5,8 +5,8 @@
 3. **任务独立多样，杜绝凑轮次**：并行任务各自负责独立模块与文件范围，不重复派发相同提示词；围绕真实工程深度推进，不机械凑轮次。
 4. **禁止上下文压缩与切模型**：不要执行 `/compact`，不要中途切换非目标模型。
 5. **防安全拦截误触（重要）**：代码、单元测试、命令输出及 `HANDOFF.md` 中严禁写入真实凭据或类真实令牌格式；一律使用简短普通词（`cfg_val`、`local_val`、`placeholder`、`***`）或字符串拼接。不要在 shell / `rg` / PowerShell 命令里拼写用于过滤敏感词的正则表达式（会触发上游网关误判拦截）。
-6. **<!-- cloud-rules:tpl-handoff-title -->80% 安全冗余交接水位（当前默认 104~120 轮 / 112~129 次调用 / 320K~368K 输入，官方 85% 为 111/119/340K，硬上限 130 轮 / 140 次 / 400K；随云端规则自动热重载）<!-- /cloud-rules:tpl-handoff-title -->与预警头主动安全交接**：
-   - 当会话接近当前动态交接水位（<!-- cloud-rules:tpl-handoff-waterline -->GPT 默认 **104 轮 / 112 次调用 / 320K 输入**，Gemini 约 **800K/1M**<!-- /cloud-rules:tpl-handoff-waterline -->）或收到 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先等所有已发起工具调用返回配对结果（防工具结果缺失），收尾当前最小可编译改动并跑完当前聚焦验证；
+6. **<!-- cloud-rules:tpl-handoff-title -->80% 安全冗余交接水位（当前默认 80~92 轮 / 80~92 次调用 / 200K~230K 输入，官方 85% 为 85/85/213K，硬上限 100 轮 / 100 次 / 250K；随云端规则自动热重载）<!-- /cloud-rules:tpl-handoff-title -->与预警头主动安全交接**：
+   - 当会话接近当前动态交接水位（<!-- cloud-rules:tpl-handoff-waterline -->GPT 默认 **80 轮 / 80 次调用 / 200K 输入**，Gemini 约 **800K/1M**<!-- /cloud-rules:tpl-handoff-waterline -->）或收到 `X-Pirten-Handoff-Status: warn / rotate_required` 时，先等所有已发起工具调用返回配对结果（防工具结果缺失），收尾当前最小可编译改动并跑完当前聚焦验证；
    - 在工作区根目录写入精简脱敏 6 段式 `HANDOFF.md`（≤800 字 / ≤120 行，严禁贴大段 diff 或全量日志）：
      1. `当前总目标与验收标准`
      2. `已完成改动清单与涉及模块依赖`（文件路径+一句话摘要）

@@ -3,7 +3,7 @@ name: relay-orchestrator
 description: >-
   使用 relay-castor 独立插件向本机 Codex CLI 与 OpenCode CLI 异步派发与编排工程任务。支持零 Token 休眠唤醒、
   自定义供应商关键词检测（默认 relay / proxy）、两轮用户交互与 >20 轮硬保底、云端动态规则自动拉取与零重启热重载
-  （当前默认按 80% 安全冗余预警 104 轮 / 112 次调用 / 320K 输入，92% 红线 120/129/368K，硬上限 130 轮 / 140 次 / 400K，黄金区 75-130 轮），以及验收后删大留轻清理。
+  （当前默认按 80% 安全冗余预警 80 轮 / 80 次调用 / 200K 输入，92% 红线 92/92/230K，硬上限 100 轮 / 100 次 / 250K，黄金区 75-100 轮），以及验收后删大留轻清理。
 ---
 
 # Codex & OpenCode Relay Castor 编排 SOP
@@ -45,7 +45,7 @@ description: >-
    - 未同时满足 `user_turns >= 2` 且 `assistant_turns >= 21`，或存在未完成/测试失败项。
    - 使用 `relay_resume` 沿用同一 `task_id`，发送具体的代码审查意见、边界测试要求或失败日志定位，随后再次进入零 Token 休眠。
 2. **`recommended_action == "handoff_new_session"`**：
-   - 原会话已触发动态交接水位或熔断（<!-- cloud-rules:skill-handoff-limits -->当前默认 80% 冗余 104~120 轮 / 112~129 次调用 / 320K~368K 输入，硬上限 130 轮 / 140 次 / 400K<!-- /cloud-rules:skill-handoff-limits -->，`resume_blocked: true`）。
+   - 原会话已触发动态交接水位或熔断（<!-- cloud-rules:skill-handoff-limits -->当前默认 80% 冗余 80~92 轮 / 80~92 次调用 / 200K~230K 输入，硬上限 100 轮 / 100 次 / 250K<!-- /cloud-rules:skill-handoff-limits -->，`resume_blocked: true`）。
    - 直接按 `agy_continuation.next_call_params` 调用 `relay_dispatch`（复用原 Worktree 并读取脱敏 `HANDOFF.md`），无需手动搬运历史细节，继续零 Token 休眠。
 3. **`recommended_action == "degraded_quarantine_review"`**：
    - 旁路监测命中上游 `top_p < 0.999` 疑似降智并已隔离（`merge_blocked: true`）。
@@ -55,12 +55,12 @@ description: >-
    - 验收通过后，合并分支；若开启了 `git push` 校验开关，先完成 `git push`，再调用 `relay_cleanup_worktree(task_id=..., delete_branch=true)` 清理大体积工作树与过程日志（保留轻量 `meta.json` 和汇总遥测）。
 
 ## 4. OpenCode CLI 与 Codex CLI 统一调用规范
-- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、云端规则自动拉取与热重载（<!-- cloud-rules:skill-unified-limits -->默认 GPT 按 80% 安全冗余交接 104/112/320K，92% 红线 120/129/368K，130/140/400K 硬上限<!-- /cloud-rules:skill-unified-limits -->）`HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
-- **Codex 供应商策略（通配符配置）**：当前所有供应商默认统一禁用原生上下文压缩（`compaction_mode: "force_off"`，统一按 80%/92% 动态水位走 `HANDOFF.md` 交接）；<!-- cloud-rules:skill-provider-limits-public -->`relay_strict` 类通道 400K（320K 80% 预警 / 368K 92% 红线）；`relay_compat` 类通道 272K（217K/250K 交接）<!-- /cloud-rules:skill-provider-limits-public -->；`auto/*` 会话粘性路由严格 `stays=strict`。
+- **统一编排**：Codex CLI（`backend="codex"`）与 OpenCode CLI（`backend="opencode"`）统一通过 `relay_dispatch` / `relay_resume` / `relay_steer` / `relay_cleanup_worktree` / `relay_monitor` 调用，共享零 Token 休眠、两轮交互 + >20 轮保底、云端规则自动拉取与热重载（<!-- cloud-rules:skill-unified-limits -->默认 GPT 按 80% 安全冗余交接 80/80/200K，92% 红线 92/92/230K，100/100/250K 硬上限<!-- /cloud-rules:skill-unified-limits -->）`HANDOFF.md` 交接闭环、并发 `use_worktree: true` 与删大留轻清理规则。
+- **Codex 供应商策略（通配符配置）**：当前所有供应商默认统一禁用原生上下文压缩（`compaction_mode: "force_off"`，统一按 80%/92% 动态水位走 `HANDOFF.md` 交接）；<!-- cloud-rules:skill-provider-limits-public -->`relay_strict` 类通道 250K（200K 80% 预警 / 230K 92% 红线）；`relay_compat` 类通道 272K（217K/250K 交接）<!-- /cloud-rules:skill-provider-limits-public -->；`auto/*` 会话粘性路由严格 `stays=strict`。
 - **OpenCode（`*gemini*` / `*neon*`）通用方式**：
   - 统一使用 `backend="opencode"` + `<native-gemini-provider>/<model-alias>`（可通过 `OPENCODE_NATIVE_GEMINI_PROVIDER` / `OPENCODE_COMPAT_PROVIDER_PREFIX` 环境变量适配任意网关），经原生 Gemini 协议（`@ai-sdk/google`）转发，禁止切回 OpenAI 兼容路径。详见 `docs/GEMINI_OPENCODE_PRINCIPLES.md`。
   - **默认禁止思考强度变化**：思考强度全程锁定为 `high`（`variant="high"`，可经 `OPENCODE_LOCKED_VARIANT` 配置），禁止降档或关闭；轻量标题/辅助请求走 `<aux-small-model>`。
-  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），<!-- cloud-rules:skill-gemini-ctx -->上下文上限 **1M**（800K/850K，GPT 默认 400K 且随云端规则自动热重载）<!-- /cloud-rules:skill-gemini-ctx -->，到阈值或动态轮次水位时由 `HANDOFF.md` 交接闭环接管。
+  - **上下文严禁压缩**：`*gemini*` / `*neon*` 一律禁止上下文压缩（`supports_compaction: false` + 进程级注入 `compaction: {auto: false, prune: false}` 并隔离外部 MCP），<!-- cloud-rules:skill-gemini-ctx -->上下文上限 **1M**（800K/850K，GPT 默认 250K 且随云端规则自动热重载）<!-- /cloud-rules:skill-gemini-ctx -->，到阈值或动态轮次水位时由 `HANDOFF.md` 交接闭环接管。
   - **跑满轮次要求与降智检测豁免**：OpenCode / Gemini 同样严格执行两轮用户交互 + `>= 21` 助手轮次跑满保底与云端动态规则交接闭环；降智检测暂不加入 Gemini / Neon 模型（已配置 `detector: "disabled"`）。
 
 ## 5. 桌面端与 CLI 通用提示
