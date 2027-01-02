@@ -3,7 +3,7 @@
 - Zero modification to host ~/.codex/config.toml or auth.json
 - Native rollout-*.jsonl cross-check reader (user_turns, assistant_turns, context_input_tokens)
 - Hard floor enforcement (user_turns >= 2 AND assistant_turns >= 21)
-- 104~120 turn (130 cap / 140 calls) & 320K~400K native steer + closed-loop handoff decision state machine
+- 80~92 turn (100 cap / 100 calls) & 200K~250K native steer + closed-loop handoff decision state machine
 """
 
 from __future__ import annotations
@@ -630,18 +630,18 @@ def resolve_compaction_policy(
     `/responses/compact` outcomes (`observed_capability`: supported | unsupported | unknown).
     """
     th = settings.get("thresholds") if isinstance(settings.get("thresholds"), dict) else {}
-    base_hard_turns = int(th.get("hard_max_turns", 130))
-    base_steer_turns = int(th.get("steer_handoff_turns", 104))
-    base_interrupt_turns = int(th.get("hard_interrupt_turns", 120))
-    base_hard_calls = int(th.get("hard_max_calls", 140))
-    base_steer_calls = int(th.get("steer_handoff_calls", 112))
-    base_interrupt_calls = int(th.get("hard_interrupt_calls", 129))
-    base_hard_ctx = int(th.get("hard_max_context_tokens", 400000))
-    base_steer_ctx = int(th.get("steer_context_tokens", 320000))
-    base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 368000))
+    base_hard_turns = int(th.get("hard_max_turns", 100))
+    base_steer_turns = int(th.get("steer_handoff_turns", 80))
+    base_interrupt_turns = int(th.get("hard_interrupt_turns", 92))
+    base_hard_calls = int(th.get("hard_max_calls", 100))
+    base_steer_calls = int(th.get("steer_handoff_calls", 80))
+    base_interrupt_calls = int(th.get("hard_interrupt_calls", 92))
+    base_hard_ctx = int(th.get("hard_max_context_tokens", 250000))
+    base_steer_ctx = int(th.get("steer_context_tokens", 200000))
+    base_interrupt_ctx = int(th.get("hard_interrupt_context_tokens", 230000))
     base_warn_ratio = float(th.get("handoff_warn_ratio", 0.8))
     golden_min_turns = int(th.get("golden_bonus_min_turns", 75))
-    golden_max_turns = int(th.get("golden_bonus_max_turns", 130))
+    golden_max_turns = int(th.get("golden_bonus_max_turns", 100))
 
     disable_flag = bool(settings.get("disable_codex_auto_compact", True))
     mode = str(settings.get("compaction_mode") or ("force_off" if disable_flag else "force_on")).strip().lower()
@@ -742,7 +742,7 @@ def resolve_compaction_policy(
     elif isinstance(model_context_window, int) and model_context_window > 0:
         effective_ctx = model_context_window
     else:
-        effective_ctx = 400000
+        effective_ctx = 250000
 
     default_compact_limit = int(settings.get("codex_auto_compact_token_limit", 235000))
     explicit_large_window = (
@@ -1043,14 +1043,14 @@ def build_relay_developer_instructions(
     cloud_prompt_rules: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Build task-adaptive built-in engineering instructions without static repeated boilerplate."""
-    steer_turns = int(thresholds.get("steer_handoff_turns", 104))
-    steer_calls = int(thresholds.get("steer_handoff_calls", 112))
-    steer_ctx_k = int(thresholds.get("steer_context_tokens", 320000)) // 1000
-    hard_max_ctx_k = int(thresholds.get("hard_max_context_tokens", 400000)) // 1000
+    steer_turns = int(thresholds.get("steer_handoff_turns", 80))
+    steer_calls = int(thresholds.get("steer_handoff_calls", 80))
+    steer_ctx_k = int(thresholds.get("steer_context_tokens", 200000)) // 1000
+    hard_max_ctx_k = int(thresholds.get("hard_max_context_tokens", 250000)) // 1000
     min_user_turns = int(thresholds.get("min_user_turns", 2))
     min_assistant_turns = int(thresholds.get("min_assistant_turns", 21))
     golden_min = int(thresholds.get("golden_bonus_min_turns", 75))
-    golden_max = int(thresholds.get("golden_bonus_max_turns", 130))
+    golden_max = int(thresholds.get("golden_bonus_max_turns", 100))
     gemini_mode = is_gemini_model(model_name, backend)
 
     ctx = task_context or {}
@@ -1224,15 +1224,15 @@ def build_native_steer_instruction(
     tool_calls: int = 0,
 ) -> str:
     ctx_k = context_input_tokens // 1000
-    hard_turns = int(thresholds.get("hard_max_turns", 130))
-    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 120))
-    hard_calls = int(thresholds.get("hard_max_calls", 140))
-    hard_int_calls = int(thresholds.get("hard_interrupt_calls", 129))
-    steer_ctx = int(thresholds.get("steer_context_tokens", 320000))
-    hard_int_ctx = int(thresholds.get("hard_interrupt_context_tokens", 368000))
-    hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 400000)) // 1000
+    hard_turns = int(thresholds.get("hard_max_turns", 100))
+    hard_int_turns = int(thresholds.get("hard_interrupt_turns", 92))
+    hard_calls = int(thresholds.get("hard_max_calls", 100))
+    hard_int_calls = int(thresholds.get("hard_interrupt_calls", 92))
+    steer_ctx = int(thresholds.get("steer_context_tokens", 200000))
+    hard_int_ctx = int(thresholds.get("hard_interrupt_context_tokens", 230000))
+    hard_ctx_k = int(thresholds.get("hard_max_context_tokens", 250000)) // 1000
     golden_min = int(thresholds.get("golden_bonus_min_turns", 75))
-    golden_max = int(thresholds.get("golden_bonus_max_turns", 130))
+    golden_max = int(thresholds.get("golden_bonus_max_turns", 100))
     urgent_ctx = max(steer_ctx + 15000, hard_int_ctx - 15000)
     calls_part = f"，累计工具调用 {tool_calls}/{hard_calls}" if tool_calls > 0 else f"，调用上限 {hard_calls} 次"
     is_urgent = (
@@ -1788,17 +1788,17 @@ def evaluate_session_state(
     user_turns = int(metrics.get("user_turns") or 0)
     assistant_turns = int(metrics.get("assistant_turns") or 0)
     context_tokens = int(metrics.get("context_input_tokens") or 0)
-    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 130))
-    hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 400000))
-    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 104))
-    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 120))
-    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 140))
-    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 112))
-    hard_interrupt_calls = int(cp.get("hard_interrupt_calls") or th.get("hard_interrupt_calls", 129))
-    steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 320000))
-    hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 368000))
+    hard_max_turns = int(cp.get("hard_max_turns") or th.get("hard_max_turns", 100))
+    hard_max_ctx = int(cp.get("hard_max_context_tokens") or th.get("hard_max_context_tokens", 250000))
+    steer_turns = int(cp.get("steer_handoff_turns") or th.get("steer_handoff_turns", 80))
+    hard_interrupt_turns = int(cp.get("hard_interrupt_turns") or th.get("hard_interrupt_turns", 92))
+    hard_max_calls = int(cp.get("hard_max_calls") or th.get("hard_max_calls", 100))
+    steer_calls = int(cp.get("steer_handoff_calls") or th.get("steer_handoff_calls", 80))
+    hard_interrupt_calls = int(cp.get("hard_interrupt_calls") or th.get("hard_interrupt_calls", 92))
+    steer_ctx = int(cp.get("steer_context_tokens") or th.get("steer_context_tokens", 200000))
+    hard_interrupt_ctx = int(cp.get("hard_interrupt_context_tokens") or th.get("hard_interrupt_context_tokens", 230000))
     golden_min = int(cp.get("golden_bonus_min_turns") or th.get("golden_bonus_min_turns", 75))
-    golden_max = int(cp.get("golden_bonus_max_turns") or th.get("golden_bonus_max_turns", 130))
+    golden_max = int(cp.get("golden_bonus_max_turns") or th.get("golden_bonus_max_turns", 100))
     skip_ctx_handoff = bool(cp.get("skip_context_handoff", False))
     min_user = int(th.get("min_user_turns", 2))
     min_assistant = int(th.get("min_assistant_turns", 21))

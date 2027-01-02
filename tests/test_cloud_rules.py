@@ -101,18 +101,18 @@ def test_bundled_cloud_rules_json_is_valid() -> None:
     sanitized, errors = cloud_rules.validate_cloud_rules_payload(raw)
     assert errors == []
     assert sanitized is not None
-    assert sanitized["thresholds"]["hard_max_turns"] == 130
-    assert sanitized["thresholds"]["hard_max_calls"] == 140
-    assert sanitized["thresholds"]["hard_max_context_tokens"] == 400000
-    assert sanitized["thresholds"]["steer_handoff_turns"] == 104
-    assert sanitized["thresholds"]["hard_interrupt_turns"] == 120
-    assert sanitized["thresholds"]["steer_handoff_calls"] == 112
-    assert sanitized["thresholds"]["hard_interrupt_calls"] == 129
-    assert sanitized["thresholds"]["steer_context_tokens"] == 320000
-    assert sanitized["thresholds"]["hard_interrupt_context_tokens"] == 368000
+    assert sanitized["thresholds"]["hard_max_turns"] == 100
+    assert sanitized["thresholds"]["hard_max_calls"] == 100
+    assert sanitized["thresholds"]["hard_max_context_tokens"] == 250000
+    assert sanitized["thresholds"]["steer_handoff_turns"] == 80
+    assert sanitized["thresholds"]["hard_interrupt_turns"] == 92
+    assert sanitized["thresholds"]["steer_handoff_calls"] == 80
+    assert sanitized["thresholds"]["hard_interrupt_calls"] == 92
+    assert sanitized["thresholds"]["steer_context_tokens"] == 200000
+    assert sanitized["thresholds"]["hard_interrupt_context_tokens"] == 230000
     assert sanitized["thresholds"]["handoff_warn_ratio"] == 0.8
     assert sanitized["thresholds"]["golden_bonus_min_turns"] == 75
-    assert sanitized["thresholds"]["golden_bonus_max_turns"] == 130
+    assert sanitized["thresholds"]["golden_bonus_max_turns"] == 100
 
 
 def test_validation_rejects_invariants_secrets_and_strips_disallowed_keys() -> None:

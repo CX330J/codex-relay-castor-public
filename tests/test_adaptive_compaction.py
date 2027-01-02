@@ -40,14 +40,14 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert p_pol["supports_compaction"] is False
     assert p_pol["auto_compact_token_limit"] == 999999
     assert p_pol["skip_context_handoff"] is False
-    assert p_pol["steer_context_tokens"] == 320000
-    assert p_pol["hard_interrupt_context_tokens"] == 368000
-    assert p_pol["hard_max_turns"] == 130
-    assert p_pol["steer_handoff_turns"] == 104
-    assert p_pol["hard_interrupt_turns"] == 120
-    assert p_pol["steer_handoff_calls"] == 112
-    assert p_pol["hard_interrupt_calls"] == 129
-    assert p_pol["hard_max_calls"] == 140
+    assert p_pol["steer_context_tokens"] == 200000
+    assert p_pol["hard_interrupt_context_tokens"] == 230000
+    assert p_pol["hard_max_turns"] == 100
+    assert p_pol["steer_handoff_turns"] == 80
+    assert p_pol["hard_interrupt_turns"] == 92
+    assert p_pol["steer_handoff_calls"] == 80
+    assert p_pol["hard_interrupt_calls"] == 92
+    assert p_pol["hard_max_calls"] == 100
 
     x_pol = relay_engine.resolve_compaction_policy(
         settings=settings,
@@ -58,8 +58,8 @@ def test_resolve_compaction_policy_direct_relay_strict_and_relay_compat() -> Non
     assert x_pol["auto_compact_token_limit"] == 235000
     assert x_pol["skip_context_handoff"] is True
     assert x_pol["hard_interrupt_context_tokens"] == 258000
-    assert x_pol["steer_handoff_turns"] == 104
-    assert x_pol["hard_interrupt_turns"] == 120
+    assert x_pol["steer_handoff_turns"] == 80
+    assert x_pol["hard_interrupt_turns"] == 92
 
     g_pol = relay_engine.resolve_compaction_policy(
         settings=settings,
@@ -103,8 +103,8 @@ def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> N
     )
     assert via_relay_strict["supports_compaction"] is False
     assert via_relay_strict["skip_context_handoff"] is False
-    assert via_relay_strict["steer_context_tokens"] == 320000
-    assert via_relay_strict["hard_interrupt_context_tokens"] == 368000
+    assert via_relay_strict["steer_context_tokens"] == 200000
+    assert via_relay_strict["hard_interrupt_context_tokens"] == 230000
 
     # Local X-Gateway-Via identifies relay_compat-2 -> keeps 272K / 235K compact / 258K redline
     via_relay_compat = relay_engine.resolve_compaction_policy(
@@ -125,7 +125,7 @@ def test_resolve_compaction_policy_mixed_pool_and_passive_header_override() -> N
     )
     assert fallback_400["supports_compaction"] is False
     assert fallback_400["skip_context_handoff"] is False
-    assert fallback_400["steer_context_tokens"] == 320000
+    assert fallback_400["steer_context_tokens"] == 200000
 
 
 def test_resolve_compaction_policy_extensible_future_provider_large_context() -> None:
@@ -467,8 +467,8 @@ def test_unknown_provider_compact_error_auto_learns_without_overriding_relay_str
     )
     assert k_pol["supports_compaction"] is False
     assert k_pol["skip_context_handoff"] is False
-    assert k_pol["steer_context_tokens"] == 320000
-    assert k_pol["hard_interrupt_context_tokens"] == 368000
+    assert k_pol["steer_context_tokens"] == 200000
+    assert k_pol["hard_interrupt_context_tokens"] == 230000
     assert k_pol["reason"].startswith("auto_learned:keyruo")
 
     # 3. Direct `keyruo/gpt-6.3-astra` launch gets 999999 (auto-compact disabled)

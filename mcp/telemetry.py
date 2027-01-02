@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from castor_platform import file_lock, read_json_file, replace_file
 import cloud_rules
+import pirten_status
 
 TOKEN_FIELDS = (
     "input_tokens",
@@ -47,15 +48,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         },
         "relay_strict": {
             "supports_compaction": False,
-            "context_window": 400000,
-            "steer_context_tokens": 320000,
-            "hard_interrupt_context_tokens": 368000,
-            "steer_handoff_turns": 104,
-            "hard_interrupt_turns": 120,
-            "hard_max_turns": 130,
-            "steer_handoff_calls": 112,
-            "hard_interrupt_calls": 129,
-            "hard_max_calls": 140,
+            "context_window": 250000,
+            "steer_context_tokens": 200000,
+            "hard_interrupt_context_tokens": 230000,
+            "steer_handoff_turns": 80,
+            "hard_interrupt_turns": 92,
+            "hard_max_turns": 100,
+            "steer_handoff_calls": 80,
+            "hard_interrupt_calls": 92,
+            "hard_max_calls": 100,
         },
         "gemini": {
             "supports_compaction": False,
@@ -110,21 +111,22 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "thresholds": {
         "min_user_turns": 2,
         "min_assistant_turns": 21,
-        "steer_handoff_turns": 104,
-        "hard_interrupt_turns": 120,
-        "hard_max_turns": 130,
-        "steer_handoff_calls": 112,
-        "hard_interrupt_calls": 129,
-        "hard_max_calls": 140,
-        "steer_context_tokens": 320000,
-        "hard_interrupt_context_tokens": 368000,
-        "hard_max_context_tokens": 400000,
+        "steer_handoff_turns": 80,
+        "hard_interrupt_turns": 92,
+        "hard_max_turns": 100,
+        "steer_handoff_calls": 80,
+        "hard_interrupt_calls": 92,
+        "hard_max_calls": 100,
+        "steer_context_tokens": 200000,
+        "hard_interrupt_context_tokens": 230000,
+        "hard_max_context_tokens": 250000,
         "golden_bonus_min_turns": 75,
-        "golden_bonus_max_turns": 130,
+        "golden_bonus_max_turns": 100,
         "handoff_warn_ratio": 0.8,
         "max_min_turn_followups": 4,
     },
     "cloud_rules": dict(cloud_rules.DEFAULT_CLOUD_RULES_CONFIG),
+    "session_status_api": dict(pirten_status.DEFAULT_SESSION_STATUS_CONFIG),
     "degradation": {
         "enabled": True,  # 被动旁路监听 top_p (0.98 vs 1.0) 与思考深度交叉监测
         "top_p_threshold": 0.999,  # 低于此值视为疑似降智（如 0.98）
@@ -395,6 +397,7 @@ def normalize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             th[k] = default_val
 
     data["cloud_rules"] = cloud_rules.normalize_cloud_rules_config(data.get("cloud_rules"))
+    data["session_status_api"] = pirten_status.normalize_session_status_config(data.get("session_status_api"))
 
     deg = data["degradation"]
     for bkey in ("enabled", "auto_restart_immediately", "require_min_user_turns_before_pause", "quarantine_do_not_merge"):

@@ -51,6 +51,7 @@ from codex_runtime import (
 )
 import opencode_runtime
 from opencode_runtime import OpenCodeAppServerClient
+import pirten_status
 import relay_engine
 from relay_engine import (
     archive_degraded_quarantine,
@@ -80,6 +81,8 @@ _ENGINE_FILE_PATH = Path(relay_engine.__file__).resolve() if getattr(relay_engin
 _ENGINE_LAST_MTIME: float = _ENGINE_FILE_PATH.stat().st_mtime if (_ENGINE_FILE_PATH and _ENGINE_FILE_PATH.is_file()) else 0.0
 _OC_RUNTIME_FILE_PATH = Path(opencode_runtime.__file__).resolve() if getattr(opencode_runtime, "__file__", None) else None
 _OC_RUNTIME_LAST_MTIME: float = _OC_RUNTIME_FILE_PATH.stat().st_mtime if (_OC_RUNTIME_FILE_PATH and _OC_RUNTIME_FILE_PATH.is_file()) else 0.0
+_STATUS_FILE_PATH = Path(pirten_status.__file__).resolve() if getattr(pirten_status, "__file__", None) else None
+_STATUS_LAST_MTIME: float = _STATUS_FILE_PATH.stat().st_mtime if (_STATUS_FILE_PATH and _STATUS_FILE_PATH.is_file()) else 0.0
 _ENGINE_EXPORT_NAMES = (
     "archive_degraded_quarantine",
     "build_degraded_restart_spec",
@@ -105,8 +108,8 @@ _ENGINE_EXPORT_NAMES = (
 
 
 def _maybe_hot_reload_engine() -> bool:
-    """Hot-reload `relay_engine.py` and `opencode_runtime.py` in-place when their file mtimes change on disk."""
-    global _ENGINE_LAST_MTIME, _OC_RUNTIME_LAST_MTIME
+    """Hot-reload `relay_engine.py`, `opencode_runtime.py`, and `pirten_status.py` in-place when their file mtimes change on disk."""
+    global _ENGINE_LAST_MTIME, _OC_RUNTIME_LAST_MTIME, _STATUS_LAST_MTIME
     reloaded_any = False
     with _ENGINE_RELOAD_LOCK:
         if _ENGINE_FILE_PATH is not None:
@@ -139,6 +142,18 @@ def _maybe_hot_reload_engine() -> bool:
                     reloaded_any = True
                 except Exception:
                     pass
+        if _STATUS_FILE_PATH is not None:
+            try:
+                st_mtime = _STATUS_FILE_PATH.stat().st_mtime
+            except OSError:
+                st_mtime = 0.0
+            if st_mtime > _STATUS_LAST_MTIME:
+                try:
+                    importlib.reload(pirten_status)
+                    _STATUS_LAST_MTIME = st_mtime
+                    reloaded_any = True
+                except Exception:
+                    pass
     return reloaded_any
 from relay_guards import (
     DEFAULT_SAMPLE_REPLACEMENT,
@@ -166,6 +181,7 @@ from smtp_notifier import (
     record_task_degradation_outcome,
     send_test_smtp_email,
 )
+_SESSION_STATUS_CLIENT = pirten_status.PirtenStatusClient()
 import cloud_rules
 import telemetry
 from top_p_monitor import (
@@ -1480,12 +1496,12 @@ def _execute_closed_loop(
                             _sync_live_state(
                                 f"↻ 本地监测到降智 (top_p={deg_live.get('min_top_p')})，已秒级并发重派全新任务 `{spawned_tid}`；原对话将继续自然跑完完整结论后本地清理工作树"
                             )
-                    deg_runaway_cap = max(deg_pause_max + 15, int(th.get("steer_handoff_turns", 104)) - 15)
+                    deg_runaway_cap = max(deg_pause_max + 15, int(th.get("steer_handoff_turns", 80)) - 15)
                     if (
                         not degraded_paused
                         and (
                             seg_assistant_turns >= deg_runaway_cap
-                            or effective_calls >= int(th.get("steer_handoff_calls", 112))
+                            or effective_calls >= int(th.get("steer_handoff_calls", 80))
                         )
                     ):
                         degraded_paused = True
@@ -1524,29 +1540,57 @@ def _execute_closed_loop(
                     learned_providers=load_learned_compaction_providers(STATE_ROOT),
                 )
 
+                # Read-only official `/v1/session/status` calibration (throttled, silent fallback)
+                api_approaching = (
+                    seg_assistant_turns >= max(1, int(cp["steer_handoff_turns"]) - 5)
+                    or effective_calls >= max(1, int(cp["steer_handoff_calls"]) - 5)
+                    or (
+                        not cp["skip_context_handoff"]
+                        and seg_context_tokens >= int(cp["steer_context_tokens"] * 0.94)
+                    )
+                )
+                status_data = _SESSION_STATUS_CLIENT.query(
+                    session_id=current_thread_id,
+                    backend=cli_backend,
+                    model_name=meta.get("effective_model"),
+                    provider_hint=cstate.get("provider"),
+                    is_gemini=relay_engine.is_gemini_model(meta.get("effective_model"), cli_backend),
+                    step_index=seg_assistant_turns,
+                    approaching=api_approaching,
+                    config=settings.get("session_status_api"),
+                )
+                eff_turns, eff_calls, eff_ctx, eff_gw_status, eff_cp = pirten_status.merge_session_status_policy(
+                    cp,
+                    status_data,
+                    assistant_turns=seg_assistant_turns,
+                    effective_calls=effective_calls,
+                    context_tokens=seg_context_tokens,
+                    gw_handoff_status=gw_handoff_status,
+                )
+
                 if (
-                    gw_handoff_status == "rotate_required"
-                    or seg_assistant_turns >= int(cp["hard_interrupt_turns"])
-                    or effective_calls >= int(cp["hard_interrupt_calls"])
-                    or seg_context_tokens >= int(cp["hard_interrupt_context_tokens"])
+                    eff_gw_status == "rotate_required"
+                    or eff_turns >= int(eff_cp["hard_interrupt_turns"])
+                    or eff_calls >= int(eff_cp["hard_interrupt_calls"])
+                    or eff_ctx >= int(eff_cp["hard_interrupt_context_tokens"])
                 ):
-                    reason_tag = "gateway_rotate_required" if gw_handoff_status == "rotate_required" else "redline_guard"
+                    reason_tag = "gateway_rotate_required" if eff_gw_status == "rotate_required" else "redline_guard"
                     _sync_live_state(
-                        f"⚠ 触发 {seg_assistant_turns}/{cp['hard_max_turns']} 轮 · {effective_calls}/{cp['hard_max_calls']} 次调用 · {seg_context_tokens // 1000}K 红线（{reason_tag}），原生 turn/interrupt 优雅软停防撞顶"
+                        f"⚠ 触发 {eff_turns}/{eff_cp['hard_max_turns']} 轮 · {eff_calls}/{eff_cp['hard_max_calls']} 次调用 · {eff_ctx // 1000}K 红线（{reason_tag}），原生 turn/interrupt 优雅软停防撞顶"
                     )
                     return {"action": "interrupt", "reason": reason_tag}
 
-                hit_ctx_steer = (not cp["skip_context_handoff"]) and (seg_context_tokens >= int(cp["steer_context_tokens"]))
+                hit_ctx_steer = (not eff_cp["skip_context_handoff"]) and (eff_ctx >= int(eff_cp["steer_context_tokens"]))
                 if not steered_this_segment and (
-                    gw_handoff_status == "warn"
-                    or seg_assistant_turns >= int(cp["steer_handoff_turns"])
-                    or effective_calls >= int(cp["steer_handoff_calls"])
+                    eff_gw_status == "warn"
+                    or eff_turns >= int(eff_cp["steer_handoff_turns"])
+                    or eff_calls >= int(eff_cp["steer_handoff_calls"])
                     or hit_ctx_steer
                 ):
                     steered_this_segment = True
-                    steer_reason = "gateway_handoff_warn" if gw_handoff_status == "warn" else "handoff_threshold_guard"
+                    steer_reason = "gateway_handoff_warn" if eff_gw_status == "warn" else "handoff_threshold_guard"
                     _sync_live_state(
-                        f"🔄 命中 {seg_assistant_turns}/{cp['hard_max_turns']} 轮 · {effective_calls}/{cp['hard_max_calls']} 次调用 · {seg_context_tokens // 1000}K 交接点（{steer_reason}），原生 turn/steer 实时注入交接指令"
+                        f"🔄 命中 {eff_turns}/{eff_cp['hard_max_turns']} 轮 · {eff_calls}/{eff_cp['hard_max_calls']} 次调用 · {eff_ctx // 1000}K 交接点（{steer_reason}），原生 turn/steer 实时注入交接指令"
                     )
                     steer_th = dict(th)
                     for k in (
@@ -1562,16 +1606,16 @@ def _execute_closed_loop(
                         "golden_bonus_min_turns",
                         "golden_bonus_max_turns",
                     ):
-                        if k in cp:
-                            steer_th[k] = cp[k]
+                        if k in eff_cp:
+                            steer_th[k] = eff_cp[k]
                     return {
                         "action": "steer",
                         "reason": steer_reason,
                         "text": build_native_steer_instruction(
-                            assistant_turns=seg_assistant_turns,
-                            context_input_tokens=seg_context_tokens,
+                            assistant_turns=eff_turns,
+                            context_input_tokens=eff_ctx,
                             thresholds=steer_th,
-                            tool_calls=effective_calls,
+                            tool_calls=eff_calls,
                         ),
                     }
                 return None
