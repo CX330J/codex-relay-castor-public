@@ -9,6 +9,23 @@
 - 派发或续接后，**绝不轮询** `relay_status` 或 `relay_monitor`，**绝不调用 `sleep`**，**绝不设置轮询定时器**。告知用户已派发（含 `task_id`、模型/推理档位与工作树分支）后，直接处理无关工作或结束当前回合进入**零 Token 休眠**，等待系统自动唤醒。
 - 仅在用户主动询问进度或需要中途实时纠偏（`relay_steer`）时再调用即时工具。
 
+## 1.1 全量工具能力与适用状态速查（必读）
+**关键区分：任务处于 `running`（运行中）时不能调用 `relay_resume`（会被插件拒绝），但可以通过 `relay_steer` 实时注入指令！**
+
+| 工具 | 适用状态 | 核心功能与关键参数 |
+| --- | --- | --- |
+| `relay_dispatch` | 新建 / 交接新段 | 异步派发新任务（`backend`: `codex`/`opencode`/`auto`，`use_worktree` 默认 `true`，`base_ref`，`execution_mode`: `host_isolated`/`docker_sandbox`，`permission_mode` 默认 `full_access`，`low_cpu_mode` 默认 `true`，`fast_mode`，`enable_websockets`，`optimization_mode`，`model`，`reasoning_effort`，`spec`/`spec_file`，`allow_secret_pattern_override`；交接链参数 `parent_task_id`、`chain_id`、`reuse_worktree_from`、`handoff_file`；降智重开参数 `degraded_review_round`、`review_source_task_id`、`review_history`）。 |
+| `relay_resume` | **非运行中**（已结束/中断） | 在同一会话内异步开启**新一轮用户交互**（增加 `user_turns`，用于审查追问、测试验收或补足 `user_turns >= 2`）。支持 `feedback`/`feedback_file`、`force_resume`、`permission_mode`、`model`、`reasoning_effort`、`fast_mode`、`low_cpu_mode`、`enable_websockets`、`allow_secret_pattern_override`。若已达交接/熔断线会自动拦截并提示改用 `relay_dispatch`。 |
+| `relay_steer` | **运行中（`running`）** | 通过原生 `turn/steer` 接口毫秒级向当前运行回合**实时注入指令**（中途纠偏、补充约束、让任务提前收尾或写 `HANDOFF.md`），无需等回合结束；不会新建 `relay_resume` 用户轮。支持 `allow_secret_pattern_override`。 |
+| `relay_cancel` | 运行中（`running`） | 通过原生 `turn/interrupt` 立即中止指定正在运行的任务。 |
+| `relay_status` | 任意（仅按需） | 非阻塞查看单个或近期任务状态、原生轮数、上下文水位、缓存命中率与交接链（仅在用户主动询问时调用，**严禁轮询**）。 |
+| `relay_monitor` | 任意 | 在桌面客户端打开全面汉化的「Relay 监控面板」（侧边栏/全页）；在 AGY CLI 下自动返回中文纯文本总览表。 |
+| `relay_worktree_status` | 任意 | 读取受管 Git 工作树路径、分支、未提交状态、远端 `git push` 状态及 Worktree 与大日志磁盘体积（可按 `task_id` 过滤）。 |
+| `relay_cleanup_worktree` | 已验收/已结束 | 清理指定任务的大体积工作树、临时分支与过程大日志（`clean_logs`: `compact`/`all`/`none`，默认 `compact` 保留轻量 `meta.json` 与遥测汇总；`delete_branch` 默认 `true`、`force`、`require_pushed`）。 |
+| `relay_cleanup_stale` | 批量维护 | 批量扫描并清理历史上已结束任务残留的工作树与大日志（默认 `dry_run: true` 先预览）。 |
+| `relay_settings` | 配置管理 | 读取或合并更新配置（供应商关键词、降智监测与本地 SMTP 告警、工作树自动清理、沙箱防锁死、动态交接、双底线保底等）；传 `test_smtp: true` 测试本地 SMTP 连通性。 |
+| `relay_feedback` | 验收收尾 | 记录任务验收评分（1~5）、结论（`accepted`/`rework`/`rejected`/`blocked`/`handoff`/`quarantined`）与备注，同步轻量遥测汇总。 |
+
 ## 2. 零修改本机原有 Codex CLI 配置
 - 严禁修改用户 `~/.codex/config.toml`、`~/.codex/auth.json` 或任何原有 Codex 配置层。
 - 所有针对 自定义关键词供应商 / 中继网关（默认 `relay`、`proxy`）的优化均由插件只读识别并自动生效；非目标供应商零侵入透传。

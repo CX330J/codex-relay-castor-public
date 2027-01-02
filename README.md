@@ -25,6 +25,24 @@
 5. **零修改本机配置**：所有运行参数（含动态上下文窗口与禁压缩参数）均在进程级临时注入，绝不修改 `~/.codex/config.toml`、`~/.config/opencode/opencode.json` 或 `~/.gemini/config/config.json`。
 6. **双端监控与安全清理**：桌面端提供中文监控面板（含云端规则状态与一键拉取按钮），CLI 端自动返回文本总览，验收后支持删大留轻的工作树与日志清理。
 
+## 工具清单与使用时机
+
+> **运行中（`running`）与非运行态的区别**：任务还在运行时不能调 `relay_resume`（会被拒绝），需要实时插话/纠偏/提前收尾请用 **`relay_steer`**；等回合结束后再调 **`relay_resume`** 开启新一轮用户交互（增加 `user_turns`）。
+
+| 工具 | 适用状态 | 说明 |
+| --- | --- | --- |
+| `relay_dispatch` | 新建 / 交接新段 | 异步派发任务（支持 `codex` / `opencode` / `auto` 后端、`host_isolated` / `docker_sandbox` 执行模式、`permission_mode`、`fast_mode`、`low_cpu_mode`、`enable_websockets`、交接链与降智重开参数）。 |
+| `relay_resume` | 非运行中 | 在同一会话异步发送审查意见或测试续接指令（增加 `user_turns`）；已达交接/熔断线时自动拦截并引导改用 `relay_dispatch`。 |
+| `relay_steer` | 运行中（`running`） | 通过原生 `turn/steer` 毫秒级注入实时指令（中途纠偏、补充约束或提前触发写 `HANDOFF.md`），不新建 `relay_resume` 用户轮。 |
+| `relay_cancel` | 运行中（`running`） | 通过原生 `turn/interrupt` 立即中止正在运行的任务。 |
+| `relay_status` | 任意（仅按需） | 非阻塞查看任务状态、轮数、上下文水位、缓存命中率与交接链（严禁轮询）。 |
+| `relay_monitor` | 任意 | 桌面端打开汉化「Relay 监控面板」；CLI 自动返回中文纯文本总览表。 |
+| `relay_worktree_status` | 任意 | 查看受管 Git 工作树路径、分支、未提交变更、远端 `git push` 状态及磁盘体积。 |
+| `relay_cleanup_worktree` | 已结束 / 已验收 | 清理指定任务工作树、临时分支与过程大日志（默认 `compact` 保留轻量 `meta.json` 与遥测汇总）。 |
+| `relay_cleanup_stale` | 批量维护 | 批量扫描并清理历史残留工作树与大日志（默认 `dry_run=true` 先预览）。 |
+| `relay_settings` | 配置管理 | 读取或更新插件配置（供应商关键词、降智监测与本地 SMTP 告警、工作树自动清理、沙箱防锁死、动态交接、双底线保底等）；传 `test_smtp=true` 测试邮件连通性。 |
+| `relay_feedback` | 验收收尾 | 记录任务验收评分（1~5）、结论与备注，并同步轻量遥测汇总。 |
+
 ## 默认限制（云端自动热重载，亦可本地动态修改）
 
 <!-- cloud-rules-block:readme-limits-table -->

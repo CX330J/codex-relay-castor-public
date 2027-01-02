@@ -19,7 +19,24 @@ description: >-
 ## 2. 异步派发与零 Token 休眠
 - 调用 `relay_dispatch`（默认启用 L1 宿主机隔离工作树；若需要物理容器强隔离可传 `execution_mode: "docker_sandbox"`）。
 - 调用返回后台任务标识后，**立即停止调用监控/状态工具，绝不轮询、绝不 `sleep`**，简洁告知用户 `task_id`、工作树分支与模型/推理档位，然后结束本回合进入**零 Token 休眠**等待自动唤醒。
-- 仅在运行中途需要紧急纠偏或补充约束时，调用 `relay_steer(task_id=..., message=...)` 原生注入指令。
+- **运行中（`running`）vs 非运行中指令注入**：
+  - 任务仍在 `running` 时**不能调 `relay_resume`**（会被插件拒绝），但可随时调用 `relay_steer(task_id=..., message=...)` 通过原生 `turn/steer` 毫秒级注入指令（中途纠偏、补充约束、提前触发收尾或写 `HANDOFF.md`）；需要立即中止则调 `relay_cancel(task_id=...)`。
+  - 只有在回合已结束/停下来后，才能调用 `relay_resume` 开启新一轮用户交互（增加 `user_turns`）。
+
+## 2.1 全量工具速查
+| 工具 | 适用状态 | 核心用途 |
+| --- | --- | --- |
+| `relay_dispatch` | 新建 / 交接新段 | 异步派发任务（支持 `backend`: `codex`/`opencode`/`auto`、`execution_mode`、`permission_mode`、`fast_mode`、`low_cpu_mode`、`enable_websockets`、`use_worktree`、交接链与降智重开参数）。 |
+| `relay_resume` | 非运行中 | 同一会话异步续接（增加 `user_turns`，支持 `feedback`/`feedback_file`、`force_resume`、`permission_mode` 等；超阈值自动拦截改用 `relay_dispatch`）。 |
+| `relay_steer` | 运行中（`running`） | 原生 `turn/steer` 毫秒级注入实时指令，不新建 `relay_resume` 用户轮。 |
+| `relay_cancel` | 运行中（`running`） | 原生 `turn/interrupt` 立即中止任务。 |
+| `relay_status` | 任意（仅按需） | 非阻塞查看任务状态、轮数、上下文水位、缓存命中率与交接链（**严禁轮询**）。 |
+| `relay_monitor` | 任意 | 打开汉化监控面板（桌面端）或返回中文纯文本总览表（CLI）。 |
+| `relay_worktree_status` | 任意 | 查看受管 Worktree 路径、分支、未提交变更、`git push` 状态与磁盘体积。 |
+| `relay_cleanup_worktree` | 已结束/已验收 | 清理指定任务工作树、临时分支与大日志（默认 `compact` 删大留轻）。 |
+| `relay_cleanup_stale` | 批量维护 | 扫描清理历史残留工作树与大日志（默认 `dry_run: true`）。 |
+| `relay_settings` | 配置管理 | 读取/更新插件配置（供应商策略、SMTP 告警、清理开关、交接阈值等）；`test_smtp: true` 测试邮件连通性。 |
+| `relay_feedback` | 验收收尾 | 记录验收评分（1~5）、结论与备注，同步轻量遥测汇总。 |
 
 ## 3. 自动唤醒后的闭环处置
 收到后台完成通知后，先看 `relay_state` 与 `agy_continuation`：
